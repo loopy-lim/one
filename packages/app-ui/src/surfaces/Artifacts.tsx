@@ -1,0 +1,371 @@
+import { useState } from "react";
+import type {
+  AppSnapshot,
+  HydratedArtifact,
+  HydratedQueryResult,
+  SuggestedAction,
+} from "@one/core-client/contract";
+import {
+  Badge,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Empty,
+  EmptyDescription,
+  EmptyTitle,
+  Input,
+  Separator,
+} from "@unikit-bridge/ui";
+import { ArrowRightIcon, Pressable, Text, View } from "@unikit-bridge/ui/primitives";
+import { A2UIRenderer } from "../renderer/A2UIRenderer";
+import { isWidgetPreview, pinnedLink, resolveQuery } from "../renderer/bindings";
+import type { Engine } from "../useEngine";
+
+function EmptySurface({
+  title,
+  description,
+  label,
+  onPress,
+}: {
+  title: string;
+  description: string;
+  label: string;
+  onPress: () => void;
+}) {
+  return (
+    <Empty className="border border-solid border-border bg-card">
+      <EmptyTitle>{title}</EmptyTitle>
+      <EmptyDescription>{description}</EmptyDescription>
+      <Button variant="outline" onPress={onPress}>
+        {label}
+      </Button>
+    </Empty>
+  );
+}
+
+type ArtifactProps = { item: HydratedArtifact; engine: Engine };
+
+function PolicyControls({ item, engine }: ArtifactProps) {
+  const query = resolveQuery(item.artifact.view, item);
+  const [mode, setMode] = useState<"goal_target" | "exception_label">("goal_target");
+  const [target, setTarget] = useState(query?.targetValue?.toString() ?? "");
+  const [reason, setReason] = useState("");
+  const isGoal = mode === "goal_target";
+  const valid = isGoal ? Number.isFinite(Number(target)) && Number(target) > 0 : !!reason.trim();
+  const apply = () =>
+    engine.mutate(
+      () =>
+        engine.client.applyUserPolicy({
+          actionType: mode,
+          relatedMetricKeys: item.artifact.queries.map((q) => q.metricKey),
+          artifactId: item.artifact.id,
+          summary: isGoal ? `목표 ${target} ${query?.unit ?? ""}`.trim() : reason.trim(),
+          parameters: isGoal ? { targetValue: target } : { reason: reason.trim() },
+        }),
+      "정책을 저장했습니다.",
+    );
+  return (
+    <View className="gap-3 rounded-lg border border-border bg-muted p-3">
+      <View className="flex-row gap-1">
+        <Button
+          size="sm"
+          variant={isGoal ? "default" : "ghost"}
+          aria-pressed={isGoal}
+          onPress={() => setMode("goal_target")}
+        >
+          목표 설정
+        </Button>
+        <Button
+          size="sm"
+          variant={isGoal ? "ghost" : "default"}
+          aria-pressed={!isGoal}
+          onPress={() => setMode("exception_label")}
+        >
+          예외 기록
+        </Button>
+      </View>
+      <Input
+        accessibilityLabel={isGoal ? "목표값" : "예외 사유"}
+        value={isGoal ? target : reason}
+        onChangeText={isGoal ? setTarget : setReason}
+        inputMode={isGoal ? "decimal" : "text"}
+        placeholder={isGoal ? `목표값 (${query?.unit ?? "수치"})` : "이번 기록을 예외로 볼 이유"}
+      />
+      <Button
+        size="sm"
+        className="self-start"
+        variant="outline"
+        disabled={!valid || engine.busy}
+        onPress={apply}
+      >
+        정책 저장
+      </Button>
+    </View>
+  );
+}
+
+function ArtifactCard({
+  item,
+  engine,
+  feed = false,
+  selected = false,
+}: ArtifactProps & { feed?: boolean; selected?: boolean }) {
+  const [editPolicy, setEditPolicy] = useState(false);
+  const { artifact } = item;
+  const { client, busy, mutate } = engine;
+  const patch = artifact.status === "patch_pending";
+  const anomaly = artifact.view.component === "ActionAlertBanner";
+  function applyAction(action: SuggestedAction, query: HydratedQueryResult) {
+    const keys = [...new Set(artifact.queries.map((q) => q.metricKey))];
+    const parameters: Record<string, string> = {};
+    if (action.actionType === "goal_target")
+      parameters.targetValue = String(query.targetValue ?? query.currentValue);
+    if (action.actionType === "exception_label") parameters.reason = action.summary;
+    if (action.actionType === "reject_pattern") parameters.pair = keys.join(",");
+    void mutate(
+      () =>
+        client.applyUserPolicy({
+          artifactId: artifact.id,
+          actionType: action.actionType,
+          relatedMetricKeys: keys,
+          summary: action.summary,
+          parameters,
+        }),
+      "제안한 정책을 적용했습니다.",
+    );
+  }
+  const cardTone = feed
+    ? anomaly
+      ? "gap-4 border-dashed border-muted-foreground border-l-2 border-l-destructive bg-card py-5"
+      : "gap-4 border-dashed border-muted-foreground bg-card py-5"
+    : selected
+      ? "gap-4 border-primary bg-card py-5"
+      : "gap-4 border-border bg-card py-5";
+  return (
+    <Card className={cardTone}>
+      <CardHeader className="gap-1.5">
+        <View className="w-full flex-row flex-wrap items-center justify-between gap-2">
+          <View className="flex-row flex-wrap items-center gap-1.5">
+            {feed && (
+              <Badge variant={anomaly ? "destructive" : "secondary"}>
+                {patch ? "업그레이드 제안" : anomaly ? "이상 징후" : "새 제안"}
+              </Badge>
+            )}
+            {selected && <Badge>위젯에서 열림</Badge>}
+            {artifact.autoAddPolicy === "append_series" && (
+              <Badge variant="secondary">실시간 · 자동 추가</Badge>
+            )}
+          </View>
+          <View className="flex-row items-center gap-1.5">
+            <Text className="text-xs text-muted-foreground">{artifact.view.component}</Text>
+            <Badge variant="outline">{`v${artifact.version}`}</Badge>
+          </View>
+        </View>
+        <CardTitle className="text-base font-semibold leading-snug">{artifact.title}</CardTitle>
+        {feed && <CardDescription>{artifact.rationale}</CardDescription>}
+      </CardHeader>
+      <CardContent className="gap-4">
+        {feed && patch && (
+          <View className="flex-row items-center gap-2 rounded-lg border border-border bg-muted p-3">
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-xs text-muted-foreground">현재</Text>
+              <Text className="text-sm font-medium text-foreground">
+                {item.previousVersionTitle ?? "—"}
+              </Text>
+              <Text className="text-xs text-muted-foreground">
+                {item.previousVersionComponent ?? "—"}
+              </Text>
+            </View>
+            <ArrowRightIcon className="size-4 text-muted-foreground" />
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-xs text-muted-foreground">변경 후</Text>
+              <Text className="text-sm font-semibold text-foreground">{artifact.title}</Text>
+              <Text className="text-xs text-muted-foreground">{artifact.view.component}</Text>
+            </View>
+          </View>
+        )}
+        <A2UIRenderer item={item} onApplyPolicy={busy ? undefined : applyAction} />
+        {!feed && item.canRollback && (
+          <View className="flex-row pt-1">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onPress={() =>
+                mutate(
+                  () => client.rollbackArtifact({ artifactId: artifact.id }),
+                  "이전 버전으로 되돌렸습니다.",
+                )
+              }
+            >
+              이전 버전 롤백
+            </Button>
+          </View>
+        )}
+        {feed && (
+          <>
+            <Separator />
+            <View className="flex-row flex-wrap gap-2">
+              <Button
+                size="sm"
+                disabled={busy}
+                onPress={() =>
+                  mutate(
+                    () => client.confirmArtifact({ artifactId: artifact.id }),
+                    "보드에 병합했습니다.",
+                  )
+                }
+              >
+                보드에 병합
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onPress={() => setEditPolicy(!editPolicy)}
+              >
+                목표/예외 정책
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                onPress={() =>
+                  mutate(
+                    () => client.dismissArtifact({ artifactId: artifact.id, rejectPattern: true }),
+                    "이 패턴의 제안을 껐습니다.",
+                  )
+                }
+              >
+                이 패턴 제안 끄기
+              </Button>
+            </View>
+            {editPolicy && <PolicyControls item={item} engine={engine} />}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+type SurfaceProps = { snapshot: AppSnapshot; engine: Engine; go: (tab: string) => void };
+
+export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { selected?: string }) {
+  const active = snapshot.pinned.filter((item) => item.artifact.status === "active");
+  const ordered = selected
+    ? [
+        ...active.filter((x) => x.artifact.id === selected),
+        ...active.filter((x) => x.artifact.id !== selected),
+      ]
+    : active;
+  if (!active.length)
+    return (
+      <EmptySurface
+        title="고정한 위젯이 없습니다"
+        description="소스를 연결한 뒤 인박스에서 보관할 제안을 보드에 병합하세요."
+        label={snapshot.autoFeed.length ? "인박스 열기" : "데이터 소스 연결"}
+        onPress={() => go(snapshot.autoFeed.length ? "feed" : "lab")}
+      />
+    );
+  return (
+    <View className="-mx-2 flex-row flex-wrap">
+      {ordered.map((item) => (
+        <View key={item.artifact.id} className="w-full p-2 md:w-1/2">
+          <ArtifactCard item={item} engine={engine} selected={selected === item.artifact.id} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+export function Feed({ snapshot, engine, go }: SurfaceProps) {
+  const { budget } = snapshot;
+  return (
+    <View className="gap-4">
+      <View className="flex-row flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+        <View className="flex-row flex-wrap gap-3">
+          <Text className="text-xs text-muted-foreground">{`주간 제안 ${budget.proposedThisWeek} / ${budget.weeklyProposalLimit}`}</Text>
+          <Text className="text-xs text-muted-foreground">{`오늘 알림 ${budget.sentToday} / ${budget.dailyLimit}`}</Text>
+        </View>
+        <Text className="text-xs text-muted-foreground">점선 카드는 미병합 드래프트</Text>
+      </View>
+      {snapshot.autoFeed.length ? (
+        snapshot.autoFeed.map((item) => (
+          <ArtifactCard
+            key={`${item.artifact.id}:${item.artifact.version}`}
+            item={item}
+            engine={engine}
+            feed
+          />
+        ))
+      ) : (
+        <EmptySurface
+          title="검토할 제안이 없습니다"
+          description="기록이 늘거나 새로운 패턴이 발견되면 점선 드래프트로 도착합니다."
+          label="소스 & 랩 열기"
+          onPress={() => go("lab")}
+        />
+      )}
+    </View>
+  );
+}
+
+export function Widgets({
+  snapshot,
+  openPinned,
+}: {
+  snapshot: AppSnapshot;
+  openPinned: (id?: string) => void;
+}) {
+  const previews = snapshot.osWidgets.filter(isWidgetPreview);
+  if (!previews.length)
+    return (
+      <EmptySurface
+        title="위젯 미리보기가 없습니다"
+        description="고정한 지표, 목표 링, 활동 달력 중 외부 표면 허용 항목이 표시됩니다."
+        label="보드 열기"
+        onPress={() => openPinned()}
+      />
+    );
+  return (
+    <View className="flex-row flex-wrap gap-4">
+      {previews.map((item) => {
+        const id = pinnedLink(item.artifact, snapshot.pinned);
+        return (
+          <Pressable
+            key={item.artifact.id}
+            className="w-full max-w-xs"
+            accessibilityRole="button"
+            accessibilityLabel={`${item.artifact.title} 보드에서 열기`}
+            disabled={!id}
+            onPress={() => openPinned(id)}
+          >
+            <Card className="gap-3 border-border bg-card py-4" pointerEvents="none">
+              <CardHeader className="gap-1">
+                <View className="w-full flex-row items-center justify-between gap-2">
+                  <Text className="text-xs text-muted-foreground">
+                    {item.artifact.view.component}
+                  </Text>
+                  <Badge variant="outline">{`v${item.artifact.version}`}</Badge>
+                </View>
+                <CardTitle className="text-base leading-snug">{item.artifact.title}</CardTitle>
+              </CardHeader>
+              <CardContent className="gap-3">
+                <A2UIRenderer item={item} osWidget />
+                <View className="flex-row items-center gap-2 pt-1">
+                  <Text className="text-xs text-muted-foreground">
+                    {id ? "보드에서 열기" : "원본 위젯 없음"}
+                  </Text>
+                  <ArrowRightIcon className="size-3.5 text-foreground" />
+                </View>
+              </CardContent>
+            </Card>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}

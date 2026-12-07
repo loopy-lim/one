@@ -1,0 +1,105 @@
+import { Badge } from "@unikit-bridge/ui";
+import { ChartCircle, ChartLine, ChartRect, ChartSurface } from "@unikit-bridge/ui/chart";
+import { Text, View } from "@unikit-bridge/ui/primitives";
+import { number, type VisualProps } from "./metric";
+import { useChartPalette } from "./palette";
+
+const dayMs = 86_400_000;
+const dateOf = (day: number) => new Date(day * dayMs).toISOString().slice(0, 10);
+const weekdaySlots = ["월", "", "수", "", "금", "", ""] as const;
+
+export function ActivityHeatmap({ query, compact }: VisualProps) {
+  const palette = useChartPalette();
+  const records = query.dailyCounts
+    .map((d) => ({ ...d, day: Math.floor(Date.parse(d.date) / dayMs) }))
+    .filter((d) => Number.isFinite(d.day))
+    .sort((a, b) => a.day - b.day);
+  const last = records.at(-1)?.day;
+  if (last == null)
+    return <Text className="text-sm text-muted-foreground">아직 일별 기록이 없습니다.</Text>;
+  const weekOf = (day: number) => Math.floor((day + 3) / 7);
+  const firstWeek = Math.max(weekOf(records[0]!.day), weekOf(last) - (compact ? 7 : 11));
+  const visible = records.filter((d) => weekOf(d.day) >= firstWeek);
+  const pitch = compact ? 10 : 15;
+  const total = visible.reduce((sum, d) => sum + d.count, 0);
+  const caption = `${dateOf(visible[0]!.day)} – ${dateOf(last)} · 합계 ${number(total)} ${query.unit}`;
+  return (
+    <View className="gap-2">
+      <View className="flex-row items-center gap-2">
+        <View style={{ height: pitch * 7 }}>
+          {weekdaySlots.map((label, row) => (
+            <View key={row} className="justify-center" style={{ height: pitch }}>
+              {label ? <Text className="text-xs leading-none text-muted-foreground">{label}</Text> : null}
+            </View>
+          ))}
+        </View>
+        <ChartSurface
+          width={pitch * (weekOf(last) - firstWeek + 1)}
+          height={pitch * 7}
+          accessibilityLabel={caption}
+        >
+          {visible.map((d) => {
+            const level = Math.min(4, Math.max(0, Math.trunc(d.level)));
+            return (
+              <ChartRect
+                key={d.date}
+                x={(weekOf(d.day) - firstWeek) * pitch}
+                y={((((d.day + 3) % 7) + 7) % 7) * pitch}
+                width={pitch - 2}
+                height={pitch - 2}
+                rx={3}
+                fill={d.count === 0 ? palette.muted : palette.heatmapLevels[level]}
+              />
+            );
+          })}
+        </ChartSurface>
+      </View>
+      <Text className="text-xs text-muted-foreground">{caption}</Text>
+    </View>
+  );
+}
+
+export function CorrelationScatter({ query }: VisualProps) {
+  const palette = useChartPalette();
+  const points = query.pairedSeries.filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+  if (!points.length)
+    return (
+      <Text className="text-sm text-muted-foreground">
+        같은 날짜에 기록된 두 지표가 필요합니다.
+      </Text>
+    );
+  const [minX, maxX, minY, maxY] = points.reduce(
+    ([lx, hx, ly, hy], p) =>
+      [Math.min(lx, p.x), Math.max(hx, p.x), Math.min(ly, p.y), Math.max(hy, p.y)] as const,
+    [Infinity, -Infinity, Infinity, -Infinity] as readonly [number, number, number, number],
+  );
+  const ratio = (v: number, low: number, high: number) =>
+    high === low ? 0.5 : (v - low) / (high - low);
+  return (
+    <View className="gap-2">
+      <View className="flex-row flex-wrap items-center justify-between gap-2">
+        <Badge variant="outline">{`Pearson r · ${query.pearsonR?.toFixed(2) ?? "계산 불가"}`}</Badge>
+        <Text className="text-xs text-muted-foreground">{`Y ${number(minY)}–${number(maxY)} · X ${number(minX)}–${number(maxX)}`}</Text>
+      </View>
+      <ChartSurface
+        width={244}
+        height={132}
+        accessibilityLabel={`${points.length}개 관측쌍. ${query.summary}`}
+      >
+        {[12, 64, 116].map((y) => (
+          <ChartLine key={y} x1={12} x2={232} y1={y} y2={y} stroke={palette.border} />
+        ))}
+        {points.map((p, i) => (
+          <ChartCircle
+            key={`${p.label}:${i}`}
+            cx={16 + ratio(p.x, minX, maxX) * 212}
+            cy={116 - ratio(p.y, minY, maxY) * 104}
+            r={3.5}
+            fill={palette.signal}
+          />
+        ))}
+      </ChartSurface>
+      <Text className="text-xs text-muted-foreground">{`${points.length}개 관측쌍 · ${query.summary}`}</Text>
+    </View>
+  );
+}
