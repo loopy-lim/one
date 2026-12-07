@@ -1,0 +1,15 @@
+pluginManagement {
+    includeBuild("../../../node_modules/@react-native/gradle-plugin")
+}
+plugins {
+    id("com.facebook.react.settings")
+}
+extensions.configure(com.facebook.react.ReactSettingsExtension) { ex ->
+    ex.autolinkLibrariesFromCommand()
+}
+rootProject.name = 'One'
+include ':app'
+includeBuild('../../../node_modules/@react-native/gradle-plugin')
+
+include ':unikit-jsi'
+project(':unikit-jsi').projectDir = new File(rootProject.projectDir, '../modules/unikit-jsi/android')

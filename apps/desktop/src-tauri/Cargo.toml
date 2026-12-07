@@ -1,0 +1,25 @@
+[package]
+name = "one-desktop"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "one_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "=2.6.3", features = [] }
+
+[dependencies]
+one-core = { path = "../../../crates/one-core" }
+unikit-bridge = { path = "../../../../../unikit/rustra/crates/unikit-bridge", features = ["tauri"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tauri = { version = "=2.11.6", features = [] }
+tauri-runtime = { version = "=2.11.3" }
+tauri-runtime-wry = { version = "=2.11.4" }
+tauri-utils = { version = "=2.9.3" }
+
+[features]
+custom-protocol = ["tauri/custom-protocol"]
