@@ -1,0 +1,76 @@
+// ── unikit generated ────────────────────────────────────────
+// File:   commands.ts
+// Source: schema.json (single source of truth for this file)
+// Regen:  rustra codegen --config unikit.json
+// Stage:  rust-probe schema → ts renderer
+// DO NOT EDIT — changes will be overwritten and fail codegen --check.
+// ────────────────────────────────────────────────────────────
+
+import type { AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, ConnectSourceInput, DisconnectSourceInput, DismissArtifactInput, EmptyInput, IngestSamplesInput, InitStoreInput, RemoveUserPolicyInput, ReorderPinnedInput, SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput } from './types.js';
+import { createGeneratedFields1, createGeneratedFields2, invokeGenerated } from '@unikit-bridge/rustra/types';
+import type { InvokeOptions as CoreInvokeOptions } from '@unikit-bridge/rustra/types';
+
+/**
+ * 이 패키지 생성 명령의 호출 옵션 — 모든 생성 함수의 마지막 파라미터.
+ *
+ * ⚠️ **얕은 취소**: `signal` 이 실행 중에 abort 되면 **JS 프라미스만 거부되고**
+ * (shallow cancellation) Rust 명령은 끝까지 실행되거나 이미 완료됐을 수 있습니다.
+ * 취소/타임아웃은 "명령이 실행되지 않았음"을 보장하지 않습니다.
+ *
+ * ⚠️ **`retryable: true` ≠ 재실행 안전**: `transport.timeout`·`cancelled` 등
+ * retryable 오류는 재시도 시 실패 유형이 사라질 수 있음을 뜻할 뿐, 명령을 다시
+ * 실행해도 안전하다는 뜻이 아닙니다. 비멱등 명령의 재시도는 상태를 재조회해 이전
+ * 시도가 반영되지 않았음을 확인한 뒤에만 하세요.
+ *
+ * ⚠️ **패닉 봉쇄는 `panic = "unwind"` 전제**: 명령 핸들러가 패닉하면 Rust 코어는
+ * `internal: panic — …` 오류로 거부하지만, 최종 호스트 바이너리가 `panic = "abort"`
+ * 프로파일로 빌드되면 프로세스가 종료됩니다(docs/safety-contract.md S1,
+ * `rustra doctor`의 `cargo.panic_strategy` 검사).
+ *
+ * 전체 의미론은 docs/compatibility-matrix.md "Signal semantics in detail" 및
+ * 원본 타입(`InvokeOptions`(@unikit-bridge/rustra/types)) 문서를 참고하세요.
+ */
+export type InvokeOptions = CoreInvokeOptions;
+
+export function applyUserPolicy(input: ApplyUserPolicyInput, options?: InvokeOptions): Promise<AppSnapshot> {
+  return invokeGenerated<AppSnapshot>(11, 'applyUserPolicy', input, options);
+}
+applyUserPolicy.commandId = 'applyUserPolicy';
+
+export const confirmArtifact = createGeneratedFields1<ArtifactIdInput, AppSnapshot>(7, 'confirmArtifact', "artifactId", 'confirmArtifact');
+
+export const connectSource = createGeneratedFields2<ConnectSourceInput, AppSnapshot>(3, 'connectSource', "source", "seedDays", 'connectSource');
+
+export const disconnectSource = createGeneratedFields1<DisconnectSourceInput, AppSnapshot>(4, 'disconnectSource', "source", 'disconnectSource');
+
+export const dismissArtifact = createGeneratedFields2<DismissArtifactInput, AppSnapshot>(9, 'dismissArtifact', "artifactId", "rejectPattern", 'dismissArtifact');
+
+export function getCompilerPayload(input: EmptyInput, options?: InvokeOptions): Promise<CompilerPayload> {
+  return invokeGenerated<CompilerPayload>(13, 'getCompilerPayload', input, options);
+}
+getCompilerPayload.commandId = 'getCompilerPayload';
+
+export function getSnapshot(input: EmptyInput, options?: InvokeOptions): Promise<AppSnapshot> {
+  return invokeGenerated<AppSnapshot>(2, 'getSnapshot', input, options);
+}
+getSnapshot.commandId = 'getSnapshot';
+
+export function ingestSamples(input: IngestSamplesInput, options?: InvokeOptions): Promise<AppSnapshot> {
+  return invokeGenerated<AppSnapshot>(5, 'ingestSamples', input, options);
+}
+ingestSamples.commandId = 'ingestSamples';
+
+export const initStore = createGeneratedFields1<InitStoreInput, AppSnapshot>(1, 'initStore', "dbPath", 'initStore');
+
+export const removeUserPolicy = createGeneratedFields1<RemoveUserPolicyInput, AppSnapshot>(12, 'removeUserPolicy', "policyId", 'removeUserPolicy');
+
+export function reorderPinned(input: ReorderPinnedInput, options?: InvokeOptions): Promise<AppSnapshot> {
+  return invokeGenerated<AppSnapshot>(10, 'reorderPinned', input, options);
+}
+reorderPinned.commandId = 'reorderPinned';
+
+export const rollbackArtifact = createGeneratedFields1<ArtifactIdInput, AppSnapshot>(8, 'rollbackArtifact', "artifactId", 'rollbackArtifact');
+
+export const simulateGrowthEvent = createGeneratedFields1<SimulateGrowthEventInput, AppSnapshot>(6, 'simulateGrowthEvent', "eventKind", 'simulateGrowthEvent');
+
+export const submitCompiledArtifact = createGeneratedFields1<SubmitCompiledInput, SubmitCompiledOutput>(14, 'submitCompiledArtifact', "artifactJson", 'submitCompiledArtifact');

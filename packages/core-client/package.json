@@ -1,0 +1,24 @@
+{
+  "name": "@one/core-client",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract": "./src/contract.ts",
+    "./tauri": "./src/tauri.ts",
+    "./react-native": "./src/react-native.ts",
+    "./bun": "./src/bun.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@unikit-bridge/generated-react-native": "workspace:*",
+    "@unikit-bridge/rustra": "file:../../../../unikit/rustra/packages/rustra"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "typescript": "~5.9.3"
+  }
+}

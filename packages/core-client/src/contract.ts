@@ -1,0 +1,255 @@
+export type MetricKind = "counter" | "gauge" | "duration" | "event";
+export type AggregationType = "sum" | "avg" | "latest" | "max" | "min";
+export type MetricDomain = "health" | "dev" | "time" | "finance" | "system";
+export type ArtifactStatus = "proposed" | "active" | "patch_pending" | "archived";
+export type SurfaceTarget = "app_pinned" | "app_autofeed" | "os_widget";
+export type AutoAddPolicy = "append_series" | "propose_patch" | "propose_widget";
+export type PolicyActionType =
+  | "exception_label"
+  | "threshold_override"
+  | "reject_pattern"
+  | "goal_target";
+export type TriggerKind = "capability" | "maturity" | "cross_domain" | "anomaly_decay";
+
+export type SemanticPrimitiveId =
+  | "MetricStatCard"
+  | "ProgressRing"
+  | "TrendAgainstBaseline"
+  | "PeriodComparisonBar"
+  | "ActivityHeatmap"
+  | "CorrelationScatter"
+  | "ActionAlertBanner";
+
+export interface MetricCatalogItem {
+  key: string;
+  domain: string;
+  source: string;
+  displayName: string;
+  kind: string;
+  unit: string;
+  defaultAggregation: string;
+  dimensions: string[];
+  recommendedPrimitives: string[];
+  connected: boolean;
+  firstSyncedAt?: string | null;
+  sampleDays: number;
+  sampleCount: number;
+}
+
+export interface NormalizedMetricSample {
+  id: string;
+  metricKey: string;
+  timestamp: string;
+  value: number;
+  dimensions: Record<string, string>;
+  sourceRecordId?: string | null;
+}
+
+export interface DimensionFilter {
+  field: string;
+  mode: string;
+  limit?: number | null;
+  values: string[];
+}
+
+export interface MetricQuerySpec {
+  id: string;
+  metricKey: string;
+  aggregation: string;
+  rangeDays: number;
+  groupBy?: string | null;
+  dimensionFilter?: DimensionFilter | null;
+}
+
+export interface AlertConditionSpec {
+  id: string;
+  queryId: string;
+  operator: string;
+  threshold: number;
+  cooldownHours: number;
+  enabled: boolean;
+}
+
+export interface A2UIChildNode {
+  id: string;
+  component: string;
+  props: Record<string, string>;
+  dataBindings: Record<string, string>;
+}
+
+export interface A2UINode {
+  id: string;
+  component: string;
+  props: Record<string, string>;
+  dataBindings: Record<string, string>;
+  children: A2UIChildNode[];
+}
+
+export interface GrowthArtifact {
+  id: string;
+  version: number;
+  status: string;
+  target: string;
+  slotOrder?: number | null;
+  title: string;
+  rationale: string;
+  queries: MetricQuerySpec[];
+  view: A2UINode;
+  alerts: AlertConditionSpec[];
+  autoAddPolicy: string;
+  parentArtifactId?: string | null;
+  createdAt: string;
+  confirmedAt?: string | null;
+}
+
+export interface TimeSeriesPoint {
+  label: string;
+  value: number;
+  date: string;
+}
+
+export interface GroupedSeriesItem {
+  group: string;
+  value: number;
+  isNew: boolean;
+}
+
+export interface DailyCountItem {
+  date: string;
+  count: number;
+  level: number;
+}
+
+export interface PairedPoint {
+  x: number;
+  y: number;
+  label: string;
+}
+
+export interface SuggestedAction {
+  id: string;
+  label: string;
+  actionType: string;
+  summary: string;
+}
+
+export interface HydratedQueryResult {
+  queryId: string;
+  metricKey: string;
+  unit: string;
+  currentValue: number;
+  previousValue: number;
+  deltaPct: number;
+  targetValue?: number | null;
+  baselineValue?: number | null;
+  zScore?: number | null;
+  pearsonR?: number | null;
+  timeSeries: TimeSeriesPoint[];
+  groupedSeries: GroupedSeriesItem[];
+  dailyCounts: DailyCountItem[];
+  pairedSeries: PairedPoint[];
+  summary: string;
+  suggestedActions: SuggestedAction[];
+  knownDimensions: string[];
+}
+
+export interface HydratedArtifact {
+  artifact: GrowthArtifact;
+  hydratedQueries: Record<string, HydratedQueryResult>;
+  canRollback: boolean;
+  previousVersionTitle?: string | null;
+  previousVersionComponent?: string | null;
+}
+
+export interface UserPolicyRule {
+  id: string;
+  actionType: string;
+  relatedMetricKeys: string[];
+  summary: string;
+  parameters: Record<string, string>;
+  createdAt: string;
+  expiresAt?: string | null;
+}
+
+export interface TriggerEvaluation {
+  kind: string;
+  fired: boolean;
+  reason: string;
+  proposedArtifactIds: string[];
+}
+
+export interface CompilerMetricSummary {
+  metricKey: string;
+  displayName: string;
+  domain: string;
+  unit: string;
+  sampleDays: number;
+  latestValue: number;
+  sevenDayAvg: number;
+  zScore: number;
+}
+
+export interface CompilerPayload {
+  connectedMetrics: CompilerMetricSummary[];
+  activeArtifactSummaries: string[];
+  policyRules: string[];
+  allowedPrimitives: string[];
+  osWidgetPrimitives: string[];
+  rawTelemetryIncluded: boolean;
+}
+
+export interface NotificationBudgetStatus {
+  dailyLimit: number;
+  sentToday: number;
+  weeklyProposalLimit: number;
+  proposedThisWeek: number;
+}
+
+export interface AppSnapshot {
+  dbPath: string;
+  sources: MetricCatalogItem[];
+  pinned: HydratedArtifact[];
+  autoFeed: HydratedArtifact[];
+  osWidgets: HydratedArtifact[];
+  archivedCount: number;
+  policies: UserPolicyRule[];
+  lastTriggers: TriggerEvaluation[];
+  budget: NotificationBudgetStatus;
+  evolutionStage: number;
+}
+
+export interface SubmitCompiledOutput {
+  accepted: boolean;
+  retried: boolean;
+  errors: string[];
+  snapshot: AppSnapshot;
+}
+
+export interface OneEngineClient {
+  initStore(input: { dbPath: string }): Promise<AppSnapshot>;
+  getSnapshot(input: Record<string, never>): Promise<AppSnapshot>;
+  connectSource(input: { source: string; seedDays: number }): Promise<AppSnapshot>;
+  disconnectSource(input: { source: string }): Promise<AppSnapshot>;
+  ingestSamples(input: {
+    samples: NormalizedMetricSample[];
+    runTriggers: boolean;
+  }): Promise<AppSnapshot>;
+  simulateGrowthEvent(input: { eventKind: string }): Promise<AppSnapshot>;
+  confirmArtifact(input: { artifactId: string }): Promise<AppSnapshot>;
+  rollbackArtifact(input: { artifactId: string }): Promise<AppSnapshot>;
+  dismissArtifact(input: {
+    artifactId: string;
+    rejectPattern: boolean;
+  }): Promise<AppSnapshot>;
+  reorderPinned(input: { orderedIds: string[] }): Promise<AppSnapshot>;
+  applyUserPolicy(input: {
+    actionType: string;
+    relatedMetricKeys: string[];
+    summary: string;
+    parameters: Record<string, string>;
+    artifactId?: string | null;
+  }): Promise<AppSnapshot>;
+  removeUserPolicy(input: { policyId: string }): Promise<AppSnapshot>;
+  getCompilerPayload(input: Record<string, never>): Promise<CompilerPayload>;
+  submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
+}

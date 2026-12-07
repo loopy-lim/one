@@ -1,0 +1,416 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use chrono::{Duration, NaiveDate};
+use serde::Deserialize;
+use unikit_bridge::Result;
+
+use crate::domain::{OS_WIDGET_PRIMITIVES, Primitive, Status, SurfaceTarget, TriggerKind};
+use crate::engine::Engine;
+use crate::hash::stable_id;
+use crate::runtime::daily_points;
+use crate::stats::{Aggregation, mean, round2, z_score};
+use crate::types::{
+    A2UINode, AlertConditionSpec, CompilerMetricSummary, CompilerPayload, GrowthArtifact,
+    HydratedQueryResult, MetricQuerySpec, SubmitCompiledOutput,
+};
+
+const BINDING_PREFIX: &str = "$queries.";
+pub(crate) const MAX_RANGE_DAYS: u32 = 365;
+
+type Bindings = BTreeMap<String, String>;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawArtifact {
+    id: Option<String>,
+    version: Option<u32>,
+    status: Option<String>,
+    target: Option<String>,
+    slot_order: Option<u32>,
+    title: String,
+    rationale: Option<String>,
+    queries: Vec<MetricQuerySpec>,
+    view: A2UINode,
+    alerts: Option<Vec<AlertConditionSpec>>,
+    auto_add_policy: Option<String>,
+    parent_artifact_id: Option<String>,
+    created_at: Option<String>,
+    confirmed_at: Option<String>,
+}
+
+pub(crate) fn is_os_widget_tree(view: &A2UINode) -> bool {
+    let root_ok = Primitive::parse(&view.component).is_some_and(Primitive::is_os_widget);
+    let children_ok = view
+        .children
+        .iter()
+        .all(|child| Primitive::parse(&child.component).is_some_and(Primitive::is_os_widget));
+    root_ok && children_ok
+}
+
+pub(crate) fn parse_artifact(
+    json: &str,
+    today: NaiveDate,
+) -> std::result::Result<GrowthArtifact, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(json).map_err(|error| format!("invalid JSON: {error}"))?;
+    if !value.is_object() {
+        return Err("artifact JSON must be an object".to_string());
+    }
+    let raw: RawArtifact =
+        serde_json::from_value(value).map_err(|error| format!("artifact shape: {error}"))?;
+    let view_json =
+        serde_json::to_string(&raw.view).map_err(|error| format!("view encode: {error}"))?;
+    Ok(GrowthArtifact {
+        id: raw
+            .id
+            .filter(|id| !id.is_empty())
+            .unwrap_or_else(|| stable_id("art", &[&raw.title, &view_json])),
+        version: raw.version.filter(|version| *version > 0).unwrap_or(1),
+        status: raw
+            .status
+            .unwrap_or_else(|| Status::Proposed.as_str().to_string()),
+        target: raw
+            .target
+            .filter(|target| !target.is_empty())
+            .unwrap_or_else(|| SurfaceTarget::AppAutofeed.as_str().to_string()),
+        slot_order: raw.slot_order,
+        rationale: raw
+            .rationale
+            .filter(|rationale| !rationale.is_empty())
+            .unwrap_or_else(|| raw.title.clone()),
+        title: raw.title,
+        queries: raw.queries,
+        view: raw.view,
+        alerts: raw.alerts.unwrap_or_default(),
+        auto_add_policy: raw
+            .auto_add_policy
+            .filter(|policy| !policy.is_empty())
+            .unwrap_or_else(|| crate::domain::AUTO_ADD_MANUAL.to_string()),
+        parent_artifact_id: raw.parent_artifact_id.filter(|parent| !parent.is_empty()),
+        created_at: raw
+            .created_at
+            .filter(|created| !created.is_empty())
+            .unwrap_or_else(|| today.to_string()),
+        confirmed_at: raw.confirmed_at,
+    })
+}
+
+pub(crate) fn validate_artifact(engine: &Engine, artifact: &GrowthArtifact) -> Result<Vec<String>> {
+    let mut errors = Vec::new();
+    match Primitive::parse(&artifact.view.component) {
+        None => errors.push(format!(
+            "view.component '{}' is not one of the 7 semantic primitives",
+            artifact.view.component
+        )),
+        Some(primitive) => {
+            if artifact.target == SurfaceTarget::OsWidget.as_str() && !primitive.is_os_widget() {
+                errors.push(format!(
+                    "target 'os_widget' only allows {:?}, got '{}'",
+                    OS_WIDGET_PRIMITIVES,
+                    primitive.as_str()
+                ));
+            }
+            let bound = bound_keys(artifact);
+            for required in primitive.required_bindings() {
+                if !bound.contains(required) {
+                    errors.push(format!(
+                        "{} requires a data binding '{required}'",
+                        primitive.as_str()
+                    ));
+                }
+            }
+        }
+    }
+    for child in &artifact.view.children {
+        match Primitive::parse(&child.component) {
+            None => errors.push(format!(
+                "view.children[{}].component '{}' is not one of the 7 semantic primitives",
+                child.id, child.component
+            )),
+            Some(primitive) => {
+                if artifact.target == SurfaceTarget::OsWidget.as_str() && !primitive.is_os_widget()
+                {
+                    errors.push(format!(
+                        "target 'os_widget' child '{}' only allows {:?}, got '{}'",
+                        child.id,
+                        OS_WIDGET_PRIMITIVES,
+                        primitive.as_str()
+                    ));
+                }
+            }
+        }
+    }
+    match Status::parse(&artifact.status) {
+        Some(Status::Proposed) => {}
+        Some(status) => errors.push(format!(
+            "compiled artifacts must enter as 'proposed', got '{}'",
+            status.as_str()
+        )),
+        None => errors.push(format!("unknown status '{}'", artifact.status)),
+    }
+    if SurfaceTarget::parse(&artifact.target).is_none() {
+        errors.push(format!("unknown target '{}'", artifact.target));
+    }
+    let query_ids: BTreeSet<&str> = artifact
+        .queries
+        .iter()
+        .map(|query| query.id.as_str())
+        .collect();
+    if artifact.queries.is_empty() {
+        errors.push("queries must not be empty".to_string());
+    }
+    for (index, query) in artifact.queries.iter().enumerate() {
+        if query.id.is_empty() {
+            errors.push(format!("queries[{index}] has an empty id"));
+        }
+        if engine.catalog_item(&query.metric_key).is_err() {
+            errors.push(format!(
+                "query '{}' references unknown metricKey '{}'",
+                query.id, query.metric_key
+            ));
+        }
+        if Aggregation::parse(&query.aggregation).is_none() {
+            errors.push(format!(
+                "query '{}' has unknown aggregation '{}'",
+                query.id, query.aggregation
+            ));
+        }
+        if query.range_days == 0 || query.range_days > MAX_RANGE_DAYS {
+            errors.push(format!(
+                "query '{}' needs rangeDays in 1..={MAX_RANGE_DAYS}, got {}",
+                query.id, query.range_days
+            ));
+        }
+    }
+    for (path, bindings) in bindings_of(artifact) {
+        for (key, value) in bindings {
+            match query_reference(value) {
+                Some(query_id) if query_ids.contains(query_id) => {}
+                Some(query_id) => errors.push(format!(
+                    "{path} binding '{key}' references unknown query '{query_id}'"
+                )),
+                None => errors.push(format!(
+                    "{path} binding '{key}' must reference $queries.<queryId>, got '{value}'"
+                )),
+            }
+            if let Some(field) = hydrated_field(value)
+                && !hydrated_fields().contains(field)
+            {
+                errors.push(format!(
+                    "{path} binding '{key}' references unknown hydrated field '{field}'"
+                ));
+            }
+        }
+    }
+    for alert in &artifact.alerts {
+        if !query_ids.contains(alert.query_id.as_str()) {
+            errors.push(format!(
+                "alert '{}' references unknown query '{}'",
+                alert.id, alert.query_id
+            ));
+        }
+    }
+    if let Some(existing) = engine.store.artifact(&artifact.id)? {
+        if existing.status == Status::Active.as_str() {
+            errors.push(format!(
+                "artifact '{}' is already active; submit a new version with a new id",
+                artifact.id
+            ));
+        } else if is_rollback_ancestor(engine, &artifact.id)? {
+            errors.push(format!(
+                "artifact '{}' is referenced as a rollback parent; submit a new version with a new id",
+                artifact.id
+            ));
+        }
+    }
+    Ok(errors)
+}
+
+fn is_rollback_ancestor(engine: &Engine, target_id: &str) -> Result<bool> {
+    let artifacts = engine.store.artifacts()?;
+    let parents: BTreeMap<&str, Option<&str>> = artifacts
+        .iter()
+        .map(|item| (item.id.as_str(), item.parent_artifact_id.as_deref()))
+        .collect();
+    let mut visited = BTreeSet::new();
+    let mut stack: Vec<&str> = artifacts
+        .iter()
+        .filter(|item| item.status != Status::Archived.as_str())
+        .filter_map(|item| item.parent_artifact_id.as_deref())
+        .collect();
+    while let Some(ancestor) = stack.pop() {
+        if ancestor == target_id {
+            return Ok(true);
+        }
+        if visited.insert(ancestor)
+            && let Some(Some(next_parent)) = parents.get(ancestor)
+        {
+            stack.push(next_parent);
+        }
+    }
+    Ok(false)
+}
+
+fn bound_keys(artifact: &GrowthArtifact) -> BTreeSet<&str> {
+    bindings_of(artifact)
+        .into_iter()
+        .flat_map(|(_, bindings)| bindings.keys().map(String::as_str))
+        .collect()
+}
+
+fn bindings_of(artifact: &GrowthArtifact) -> Vec<(String, &Bindings)> {
+    let mut collected = vec![("view".to_string(), &artifact.view.data_bindings)];
+    collected.extend(
+        artifact
+            .view
+            .children
+            .iter()
+            .map(|child| (format!("view.children[{}]", child.id), &child.data_bindings)),
+    );
+    collected
+}
+
+fn query_reference(binding: &str) -> Option<&str> {
+    let reference = binding.strip_prefix(BINDING_PREFIX)?;
+    let query_id = reference.split('.').next().unwrap_or("");
+    (!query_id.is_empty()).then_some(query_id)
+}
+
+fn hydrated_field(binding: &str) -> Option<&str> {
+    let reference = binding.strip_prefix(BINDING_PREFIX)?;
+    reference.split_once('.').map(|(_, field)| field)
+}
+
+fn hydrated_fields() -> BTreeSet<String> {
+    schemars::schema_for!(HydratedQueryResult)
+        .schema
+        .object
+        .iter()
+        .flat_map(|object| object.properties.keys())
+        .cloned()
+        .collect()
+}
+
+pub(crate) fn payload(engine: &Engine) -> Result<CompilerPayload> {
+    let mut connected_metrics = Vec::new();
+    for metric in engine
+        .store
+        .catalog()?
+        .into_iter()
+        .filter(|metric| metric.connected)
+    {
+        let Some(latest_day) = engine.store.latest_day(&metric.key)? else {
+            continue;
+        };
+        let week = daily_points(
+            engine,
+            &metric,
+            None,
+            latest_day - Duration::days(6),
+            latest_day,
+        )?;
+        let baseline = daily_points(
+            engine,
+            &metric,
+            None,
+            latest_day - Duration::days(13),
+            latest_day - Duration::days(1),
+        )?;
+        let latest_value = week.last().map_or(0.0, |point| point.1);
+        let sample_days = engine.store.sample_days(&metric.key)?;
+        let week_values: Vec<f64> = week.iter().map(|point| point.1).collect();
+        let baseline_values: Vec<f64> = baseline.iter().map(|point| point.1).collect();
+        connected_metrics.push(CompilerMetricSummary {
+            metric_key: metric.key,
+            display_name: metric.display_name,
+            domain: metric.domain,
+            unit: metric.unit,
+            sample_days,
+            latest_value: round2(latest_value),
+            seven_day_avg: round2(mean(&week_values).unwrap_or(0.0)),
+            z_score: round2(z_score(latest_value, &baseline_values).unwrap_or(0.0)),
+        });
+    }
+    let active_artifact_summaries = engine
+        .store
+        .artifacts()?
+        .iter()
+        .filter(|artifact| artifact.status == Status::Active.as_str())
+        .map(|artifact| {
+            format!(
+                "{} · {} · v{} · {}",
+                artifact.view.component,
+                artifact.title,
+                artifact.version,
+                artifact
+                    .queries
+                    .iter()
+                    .map(|query| query.metric_key.as_str())
+                    .collect::<Vec<_>>()
+                    .join("+")
+            )
+        })
+        .collect();
+    let policy_rules = engine
+        .store
+        .policies()?
+        .iter()
+        .map(|policy| policy.summary.clone())
+        .collect();
+    Ok(CompilerPayload {
+        connected_metrics,
+        active_artifact_summaries,
+        policy_rules,
+        allowed_primitives: Primitive::ALL
+            .iter()
+            .map(|primitive| primitive.as_str().to_string())
+            .collect(),
+        os_widget_primitives: OS_WIDGET_PRIMITIVES
+            .iter()
+            .map(|primitive| primitive.as_str().to_string())
+            .collect(),
+        raw_telemetry_included: false,
+    })
+}
+
+impl Engine {
+    pub fn get_compiler_payload(&self) -> Result<CompilerPayload> {
+        payload(self)
+    }
+
+    pub fn submit_compiled_artifact(
+        &mut self,
+        artifact_json: &str,
+    ) -> Result<SubmitCompiledOutput> {
+        let validated = match parse_artifact(artifact_json, self.today()) {
+            Err(error) => Err(vec![error]),
+            Ok(artifact) => {
+                let errors = validate_artifact(self, &artifact)?;
+                if errors.is_empty() {
+                    Ok(artifact)
+                } else {
+                    Err(errors)
+                }
+            }
+        };
+        match validated {
+            Ok(artifact) => {
+                let retried = self.store.artifact(&artifact.id)?.is_some();
+                self.store
+                    .upsert_artifact(&artifact, TriggerKind::Compiled)?;
+                Ok(SubmitCompiledOutput {
+                    accepted: true,
+                    retried,
+                    errors: Vec::new(),
+                    snapshot: self.snapshot()?,
+                })
+            }
+            Err(errors) => Ok(SubmitCompiledOutput {
+                accepted: false,
+                retried: false,
+                errors,
+                snapshot: self.snapshot()?,
+            }),
+        }
+    }
+}

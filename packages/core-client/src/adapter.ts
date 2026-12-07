@@ -1,0 +1,103 @@
+import type {
+  AppSnapshot,
+  CompilerPayload,
+  NormalizedMetricSample,
+  OneEngineClient,
+  SubmitCompiledOutput,
+} from "./contract";
+
+export interface GeneratedRustraModule {
+  unikit: {
+    ready(): Promise<unknown>;
+    dispose?: () => Promise<void> | void;
+  };
+  initStore(input: { dbPath: string }): Promise<AppSnapshot>;
+  getSnapshot(input: Record<string, unknown>): Promise<AppSnapshot>;
+  connectSource(input: { source: string; seedDays: number }): Promise<AppSnapshot>;
+  disconnectSource(input: { source: string }): Promise<AppSnapshot>;
+  ingestSamples(input: {
+    samples: NormalizedMetricSample[];
+    runTriggers: boolean;
+  }): Promise<AppSnapshot>;
+  simulateGrowthEvent(input: { eventKind: string }): Promise<AppSnapshot>;
+  confirmArtifact(input: { artifactId: string }): Promise<AppSnapshot>;
+  rollbackArtifact(input: { artifactId: string }): Promise<AppSnapshot>;
+  dismissArtifact(input: {
+    artifactId: string;
+    rejectPattern: boolean;
+  }): Promise<AppSnapshot>;
+  reorderPinned(input: { orderedIds: string[] }): Promise<AppSnapshot>;
+  applyUserPolicy(input: {
+    actionType: string;
+    relatedMetricKeys: string[];
+    summary: string;
+    parameters: Record<string, string>;
+    artifactId?: string | null;
+  }): Promise<AppSnapshot>;
+  removeUserPolicy(input: { policyId: string }): Promise<AppSnapshot>;
+  getCompilerPayload(input: Record<string, unknown>): Promise<CompilerPayload>;
+  submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
+}
+
+export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
+  const ready = () => mod.unikit.ready();
+
+  return {
+    async initStore(input) {
+      await ready();
+      return mod.initStore(input);
+    },
+    async getSnapshot(input) {
+      await ready();
+      return mod.getSnapshot(input);
+    },
+    async connectSource(input) {
+      await ready();
+      return mod.connectSource(input);
+    },
+    async disconnectSource(input) {
+      await ready();
+      return mod.disconnectSource(input);
+    },
+    async ingestSamples(input) {
+      await ready();
+      return mod.ingestSamples(input);
+    },
+    async simulateGrowthEvent(input) {
+      await ready();
+      return mod.simulateGrowthEvent(input);
+    },
+    async confirmArtifact(input) {
+      await ready();
+      return mod.confirmArtifact(input);
+    },
+    async rollbackArtifact(input) {
+      await ready();
+      return mod.rollbackArtifact(input);
+    },
+    async dismissArtifact(input) {
+      await ready();
+      return mod.dismissArtifact(input);
+    },
+    async reorderPinned(input) {
+      await ready();
+      return mod.reorderPinned(input);
+    },
+    async applyUserPolicy(input) {
+      await ready();
+      return mod.applyUserPolicy(input);
+    },
+    async removeUserPolicy(input) {
+      await ready();
+      return mod.removeUserPolicy(input);
+    },
+    async getCompilerPayload(input) {
+      await ready();
+      return mod.getCompilerPayload(input);
+    },
+    async submitCompiledArtifact(input) {
+      await ready();
+      return mod.submitCompiledArtifact(input);
+    },
+  };
+}
