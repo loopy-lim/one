@@ -1,0 +1,20 @@
+{
+  "schema": "packages/core-client/generated/schema.json",
+  "output": "packages/core-client/generated",
+  "positional": false,
+  "codegen": {
+    "rustManifest": "crates/one-core/Cargo.toml",
+    "rustPackage": "one-core",
+    "rustBinary": "export-schema"
+  },
+  "bun": {
+    "rustManifest": "crates/one-core/Cargo.toml",
+    "rustPackage": "one-core"
+  },
+  "tauri": {},
+  "reactNative": {
+    "moduleDir": "apps/mobile/modules/unikit-jsi",
+    "rustManifest": "crates/one-core/Cargo.toml",
+    "rustPackage": "one-core"
+  }
+}

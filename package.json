@@ -1,0 +1,40 @@
+{
+  "name": "one",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "bun@1.4.3",
+  "workspaces": [
+    "apps/*",
+    "apps/mobile/modules/*",
+    "apps/mobile/modules/unikit-jsi",
+    "packages/*"
+  ],
+  "scripts": {
+    "codegen": "node ../../unikit/rustra/packages/rustra/dist/cli/index.js codegen --config unikit.json",
+    "codegen:check": "node ../../unikit/rustra/packages/rustra/dist/cli/index.js codegen --config unikit.json --check",
+    "test:rust": "cargo test --workspace",
+    "lint:rust": "cargo fmt --all -- --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "typecheck": "bun run --filter '@one/*' typecheck",
+    "test:ts": "bun test packages/core-client/tests packages/app-ui/tests",
+    "build:desktop:web": "bun run --filter '@one/desktop' build",
+    "dev:desktop": "bun run --filter '@one/desktop' dev",
+    "tauri:desktop": "bun run --filter '@one/desktop' tauri",
+    "start:mobile": "bun run --filter '@one/mobile' start",
+    "android": "bun run --filter '@one/mobile' android",
+    "ios": "bun run --filter '@one/mobile' ios",
+    "check": "bun run lint:rust && bun run test:rust && bun run codegen:check && bun run typecheck && bun run test:ts"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.2",
+    "@types/react": "~19.3.0",
+    "@types/react-dom": "~19.3.0",
+    "@unikit-bridge/rustra": "file:../../unikit/rustra/packages/rustra",
+    "typescript": "~5.9.3"
+  },
+  "overrides": {
+    "@unikit-bridge/rustra": "file:../../unikit/rustra/packages/rustra"
+  },
+  "dependencies": {
+    "@unikit-bridge/generated-react-native": "workspace:*"
+  }
+}
