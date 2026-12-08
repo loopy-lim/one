@@ -1,9 +1,12 @@
 import type {
   AppSnapshot,
   CompilerPayload,
+  CompilerState,
   NormalizedMetricSample,
   OneEngineClient,
+  RecordCompilerRunInput,
   SubmitCompiledOutput,
+  UpdateCompilerSettingsInput,
 } from "./contract";
 
 export interface GeneratedRustraModule {
@@ -37,6 +40,9 @@ export interface GeneratedRustraModule {
   removeUserPolicy(input: { policyId: string }): Promise<AppSnapshot>;
   getCompilerPayload(input: Record<string, unknown>): Promise<CompilerPayload>;
   submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
+  getCompilerState(input: Record<string, unknown>): Promise<CompilerState>;
+  updateCompilerSettings(input: UpdateCompilerSettingsInput): Promise<CompilerState>;
+  recordCompilerRun(input: RecordCompilerRunInput): Promise<CompilerState>;
 }
 
 export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
@@ -98,6 +104,18 @@ export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
     async submitCompiledArtifact(input) {
       await ready();
       return mod.submitCompiledArtifact(input);
+    },
+    async getCompilerState(input) {
+      await ready();
+      return mod.getCompilerState(input);
+    },
+    async updateCompilerSettings(input) {
+      await ready();
+      return mod.updateCompilerSettings(input);
+    },
+    async recordCompilerRun(input) {
+      await ready();
+      return mod.recordCompilerRun(input);
     },
   };
 }

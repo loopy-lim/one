@@ -57,6 +57,13 @@ fn compiler_payload_exposes_aggregates_only() {
         .find(|metric| metric.metric_key == COMMITS)
         .unwrap();
     assert_eq!(commits.sample_days, 14);
+    assert_eq!(commits.dimensions, ["repo"]);
+    assert_eq!(commits.default_aggregation, "sum");
+    assert!(
+        commits
+            .recommended_primitives
+            .contains(&"PeriodComparisonBar".to_string())
+    );
     assert!(commits.seven_day_avg > 0.0);
     assert!(commits.latest_value > 0.0);
     assert!(commits.z_score.abs() < 2.0);
@@ -94,9 +101,47 @@ fn compiler_payload_exposes_aggregates_only() {
         .clone();
     engine.confirm_artifact(&card.id).unwrap();
     let payload = engine.get_compiler_payload().unwrap();
-    assert_eq!(payload.active_artifact_summaries.len(), 1);
-    assert!(payload.active_artifact_summaries[0].contains("MetricStatCard"));
-    assert!(payload.active_artifact_summaries[0].contains(COMMITS));
+    assert_eq!(payload.today, "2026-12-06");
+    assert_eq!(
+        payload.evolution_stage, 2,
+        "an active starter widget is Stage 2"
+    );
+    assert_eq!(payload.active_artifacts.len(), 1);
+    let active = payload
+        .active_artifacts
+        .iter()
+        .find(|artifact| artifact.id == card.id)
+        .unwrap();
+    assert_eq!(active.component, "MetricStatCard");
+    assert_eq!(active.metric_keys, [COMMITS]);
+    assert_eq!(active.status, "active");
+    assert!(payload.pending_artifacts.len() >= 4);
+    assert!(
+        payload
+            .pending_artifacts
+            .iter()
+            .all(|artifact| artifact.status == "proposed" && artifact.id != card.id)
+    );
+    assert!(payload.dismissed_artifacts.is_empty());
+    let heatmap = snapshot
+        .auto_feed
+        .iter()
+        .find(|hydrated| hydrated.artifact.view.component == "ActivityHeatmap")
+        .unwrap()
+        .artifact
+        .id
+        .clone();
+    engine.dismiss_artifact(&heatmap, false).unwrap();
+    let payload = engine.get_compiler_payload().unwrap();
+    assert_eq!(payload.dismissed_artifacts.len(), 1);
+    assert_eq!(payload.dismissed_artifacts[0].component, "ActivityHeatmap");
+    assert_eq!(payload.dismissed_artifacts[0].status, "archived");
+    assert!(
+        payload
+            .pending_artifacts
+            .iter()
+            .all(|artifact| artifact.id != heatmap)
+    );
     let mut input = support::policy_input("goal_target", None);
     input.related_metric_keys = vec!["health.steps.daily".to_string()];
     input.summary = "걸음 목표".to_string();

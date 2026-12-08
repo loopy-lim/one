@@ -39,6 +39,9 @@ function createHttpBridgeClient(baseUrl: string): OneEngineClient {
     removeUserPolicy: (input) => invoke("removeUserPolicy", input),
     getCompilerPayload: (input) => invoke("getCompilerPayload", input),
     submitCompiledArtifact: (input) => invoke("submitCompiledArtifact", input),
+    getCompilerState: (input) => invoke("getCompilerState", input),
+    updateCompilerSettings: (input) => invoke("updateCompilerSettings", input),
+    recordCompilerRun: (input) => invoke("recordCompilerRun", input),
   };
 }
 

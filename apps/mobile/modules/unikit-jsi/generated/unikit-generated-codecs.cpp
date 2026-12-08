@@ -23,7 +23,7 @@ using namespace facebook::jsi;
 namespace jsi = facebook::jsi;
 namespace rc = unikit_bridge::codec;
 namespace unikit_bridge::generated {
-const char* compiled_contract_hash() { return "2e4c8a09c6dc5f2edc6811e65096af71fd53ee929074058eaeb22606bf65b384"; }
+const char* compiled_contract_hash() { return "3bc134f8f08bdaa6efc364e89cd166641de6b4c612529ef0f48a6ebf04e2b197"; }
 }
 
 // Each invocation owns its captured map values until canonical encoding finishes.
@@ -145,7 +145,10 @@ private:
 };
 std::shared_ptr<const BoundCodecContext> make_bound_codec_context(Runtime& rt, uint16_t commandId) {
   switch (commandId) {
-    case 13: return std::shared_ptr<const BoundCodecContext>(new BoundCodecContext(rt, commandId, {}, {"connectedMetrics", "metricKey", "displayName", "domain", "unit", "sampleDays", "latestValue", "sevenDayAvg", "zScore", "activeArtifactSummaries", "policyRules", "allowedPrimitives", "osWidgetPrimitives", "rawTelemetryIncluded"}));
+    case 13: return std::shared_ptr<const BoundCodecContext>(new BoundCodecContext(rt, commandId, {}, {"connectedMetrics", "metricKey", "displayName", "domain", "unit", "defaultAggregation", "dimensions", "recommendedPrimitives", "sampleDays", "latestValue", "sevenDayAvg", "zScore", "today", "evolutionStage", "activeArtifacts", "id", "version", "status", "target", "title", "component", "metricKeys", "pendingArtifacts", "dismissedArtifacts", "policyRules", "allowedPrimitives", "osWidgetPrimitives", "rawTelemetryIncluded"}));
+    case 15: return std::shared_ptr<const BoundCodecContext>(new BoundCodecContext(rt, commandId, {}, {"settings", "mode", "baseUrl", "apiKey", "model", "autoGrow", "updatedAt", "ready", "issues", "lastRun", "trigger", "outcome", "detail", "createdAt", "autoRunsToday"}));
+    case 17: return std::shared_ptr<const BoundCodecContext>(new BoundCodecContext(rt, commandId, {"trigger", "outcome", "detail"}, {"settings", "mode", "baseUrl", "apiKey", "model", "autoGrow", "updatedAt", "ready", "issues", "lastRun", "trigger", "outcome", "detail", "createdAt", "autoRunsToday"}));
+    case 16: return std::shared_ptr<const BoundCodecContext>(new BoundCodecContext(rt, commandId, {"mode", "baseUrl", "apiKey", "model", "autoGrow"}, {"settings", "mode", "baseUrl", "apiKey", "model", "autoGrow", "updatedAt", "ready", "issues", "lastRun", "trigger", "outcome", "detail", "createdAt", "autoRunsToday"}));
     case 11: return std::shared_ptr<const BoundCodecContext>(new BoundCodecContext(rt, commandId, {}, {}));
     case 7: return std::shared_ptr<const BoundCodecContext>(new BoundCodecContext(rt, commandId, {}, {}));
     case 3: return std::shared_ptr<const BoundCodecContext>(new BoundCodecContext(rt, commandId, {}, {}));
@@ -200,6 +203,12 @@ static void complex_encode_ref_NotificationBudgetStatus(jsi::Runtime&, const jsi
 static jsi::Value complex_decode_ref_NotificationBudgetStatus(jsi::Runtime&, rc::Reader&, size_t);
 static void complex_encode_ref_CompilerMetricSummary(jsi::Runtime&, const jsi::Value&, rc::Writer&, size_t);
 static jsi::Value complex_decode_ref_CompilerMetricSummary(jsi::Runtime&, rc::Reader&, size_t);
+static void complex_encode_ref_ArtifactSummary(jsi::Runtime&, const jsi::Value&, rc::Writer&, size_t);
+static jsi::Value complex_decode_ref_ArtifactSummary(jsi::Runtime&, rc::Reader&, size_t);
+static void complex_encode_ref_CompilerSettings(jsi::Runtime&, const jsi::Value&, rc::Writer&, size_t);
+static jsi::Value complex_decode_ref_CompilerSettings(jsi::Runtime&, rc::Reader&, size_t);
+static void complex_encode_ref_CompilerRun(jsi::Runtime&, const jsi::Value&, rc::Writer&, size_t);
+static jsi::Value complex_decode_ref_CompilerRun(jsi::Runtime&, rc::Reader&, size_t);
 static void complex_encode_ref_NormalizedMetricSample(jsi::Runtime&, const jsi::Value&, rc::Writer&, size_t);
 static jsi::Value complex_decode_ref_NormalizedMetricSample(jsi::Runtime&, rc::Reader&, size_t);
 static void complex_encode_ref_AppSnapshot(jsi::Runtime&, const jsi::Value&, rc::Writer&, size_t);
@@ -768,17 +777,112 @@ static void complex_encode_ref_CompilerMetricSummary(jsi::Runtime& rt, const jsi
     auto _cx4 = _cx0.getProperty(rt, "unit");
     if (!_cx4.isString()) throw jsi::JSError(rt, "complex string expected");
     w.push_string(_cx4.getString(rt).utf8(rt));
-    auto _cx5 = _cx0.getProperty(rt, "sampleDays");
-    w.push_uvar(unikit_u64(rt, _cx5, "complex integer"));
-    auto _cx6 = _cx0.getProperty(rt, "latestValue");
-    w.push_f64(unikit_f64(rt, _cx6, "complex number"));
-    auto _cx7 = _cx0.getProperty(rt, "sevenDayAvg");
-    w.push_f64(unikit_f64(rt, _cx7, "complex number"));
-    auto _cx8 = _cx0.getProperty(rt, "zScore");
-    w.push_f64(unikit_f64(rt, _cx8, "complex number"));
+    auto _cx5 = _cx0.getProperty(rt, "defaultAggregation");
+    if (!_cx5.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx5.getString(rt).utf8(rt));
+    auto _cx6 = _cx0.getProperty(rt, "dimensions");
+    { auto _cx7 = _cx6.asObject(rt);
+      if (!_cx6.isObject() || !_cx7.isArray(rt)) throw jsi::JSError(rt, "complex array expected");
+      auto _cx8 = _cx7.getArray(rt); auto _cx9 = _cx8.length(rt);
+      w.push_uvar(_cx9);
+      for (size_t _i = 0; _i < _cx9; _i++) {
+        if (!_cx8.getValueAtIndex(rt, _i).isString()) throw jsi::JSError(rt, "complex string expected");
+        w.push_string(_cx8.getValueAtIndex(rt, _i).getString(rt).utf8(rt));
+      } }
+    auto _cx10 = _cx0.getProperty(rt, "recommendedPrimitives");
+    { auto _cx11 = _cx10.asObject(rt);
+      if (!_cx10.isObject() || !_cx11.isArray(rt)) throw jsi::JSError(rt, "complex array expected");
+      auto _cx12 = _cx11.getArray(rt); auto _cx13 = _cx12.length(rt);
+      w.push_uvar(_cx13);
+      for (size_t _i = 0; _i < _cx13; _i++) {
+        if (!_cx12.getValueAtIndex(rt, _i).isString()) throw jsi::JSError(rt, "complex string expected");
+        w.push_string(_cx12.getValueAtIndex(rt, _i).getString(rt).utf8(rt));
+      } }
+    auto _cx14 = _cx0.getProperty(rt, "sampleDays");
+    w.push_uvar(unikit_u64(rt, _cx14, "complex integer"));
+    auto _cx15 = _cx0.getProperty(rt, "latestValue");
+    w.push_f64(unikit_f64(rt, _cx15, "complex number"));
+    auto _cx16 = _cx0.getProperty(rt, "sevenDayAvg");
+    w.push_f64(unikit_f64(rt, _cx16, "complex number"));
+    auto _cx17 = _cx0.getProperty(rt, "zScore");
+    w.push_f64(unikit_f64(rt, _cx17, "complex number"));
   }
 }
-static jsi::Value complex_decode_ref_CompilerMetricSummary(jsi::Runtime& rt, rc::Reader& r, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32"); return [&]() -> jsi::Value { auto _cx0 = jsi::Object(rt); _cx0.setProperty(rt, "metricKey", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "displayName", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "domain", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "unit", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "sampleDays", [&]() -> jsi::Value { auto _v = r.read_uvar(); if (_v <= 9007199254740991ull) return jsi::Value(static_cast<double>(_v)); return jsi::Value(rt, jsi::BigInt::fromUint64(rt, _v)); }()); _cx0.setProperty(rt, "latestValue", jsi::Value(r.read_f64())); _cx0.setProperty(rt, "sevenDayAvg", jsi::Value(r.read_f64())); _cx0.setProperty(rt, "zScore", jsi::Value(r.read_f64())); return _cx0; }(); }
+static jsi::Value complex_decode_ref_CompilerMetricSummary(jsi::Runtime& rt, rc::Reader& r, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32"); return [&]() -> jsi::Value { auto _cx0 = jsi::Object(rt); _cx0.setProperty(rt, "metricKey", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "displayName", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "domain", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "unit", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "defaultAggregation", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "dimensions", [&]() -> jsi::Value { auto _cx1 = r.read_uvar(); if (_cx1 > 100000) throw std::runtime_error("complex collection length exceeds 100000"); auto _cx2 = jsi::Array(rt, static_cast<size_t>(_cx1)); for (size_t _i = 0; _i < _cx1; _i++) _cx2.setValueAtIndex(rt, _i, [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); return _cx2; }()); _cx0.setProperty(rt, "recommendedPrimitives", [&]() -> jsi::Value { auto _cx3 = r.read_uvar(); if (_cx3 > 100000) throw std::runtime_error("complex collection length exceeds 100000"); auto _cx4 = jsi::Array(rt, static_cast<size_t>(_cx3)); for (size_t _i = 0; _i < _cx3; _i++) _cx4.setValueAtIndex(rt, _i, [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); return _cx4; }()); _cx0.setProperty(rt, "sampleDays", [&]() -> jsi::Value { auto _v = r.read_uvar(); if (_v <= 9007199254740991ull) return jsi::Value(static_cast<double>(_v)); return jsi::Value(rt, jsi::BigInt::fromUint64(rt, _v)); }()); _cx0.setProperty(rt, "latestValue", jsi::Value(r.read_f64())); _cx0.setProperty(rt, "sevenDayAvg", jsi::Value(r.read_f64())); _cx0.setProperty(rt, "zScore", jsi::Value(r.read_f64())); return _cx0; }(); }
+static void complex_encode_ref_ArtifactSummary(jsi::Runtime& rt, const jsi::Value& value, rc::Writer& w, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32");
+  { if (!value.isObject() || value.asObject(rt).isArray(rt)) throw jsi::JSError(rt, "complex object expected");
+    auto _cx0 = value.asObject(rt);
+    auto _cx1 = _cx0.getProperty(rt, "id");
+    if (!_cx1.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx1.getString(rt).utf8(rt));
+    auto _cx2 = _cx0.getProperty(rt, "version");
+    w.push_uvar(unikit_u64(rt, _cx2, "complex integer"));
+    auto _cx3 = _cx0.getProperty(rt, "status");
+    if (!_cx3.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx3.getString(rt).utf8(rt));
+    auto _cx4 = _cx0.getProperty(rt, "target");
+    if (!_cx4.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx4.getString(rt).utf8(rt));
+    auto _cx5 = _cx0.getProperty(rt, "title");
+    if (!_cx5.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx5.getString(rt).utf8(rt));
+    auto _cx6 = _cx0.getProperty(rt, "component");
+    if (!_cx6.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx6.getString(rt).utf8(rt));
+    auto _cx7 = _cx0.getProperty(rt, "metricKeys");
+    { auto _cx8 = _cx7.asObject(rt);
+      if (!_cx7.isObject() || !_cx8.isArray(rt)) throw jsi::JSError(rt, "complex array expected");
+      auto _cx9 = _cx8.getArray(rt); auto _cx10 = _cx9.length(rt);
+      w.push_uvar(_cx10);
+      for (size_t _i = 0; _i < _cx10; _i++) {
+        if (!_cx9.getValueAtIndex(rt, _i).isString()) throw jsi::JSError(rt, "complex string expected");
+        w.push_string(_cx9.getValueAtIndex(rt, _i).getString(rt).utf8(rt));
+      } }
+  }
+}
+static jsi::Value complex_decode_ref_ArtifactSummary(jsi::Runtime& rt, rc::Reader& r, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32"); return [&]() -> jsi::Value { auto _cx0 = jsi::Object(rt); _cx0.setProperty(rt, "id", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "version", [&]() -> jsi::Value { auto _v = r.read_uvar(); if (_v <= 9007199254740991ull) return jsi::Value(static_cast<double>(_v)); return jsi::Value(rt, jsi::BigInt::fromUint64(rt, _v)); }()); _cx0.setProperty(rt, "status", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "target", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "title", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "component", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "metricKeys", [&]() -> jsi::Value { auto _cx1 = r.read_uvar(); if (_cx1 > 100000) throw std::runtime_error("complex collection length exceeds 100000"); auto _cx2 = jsi::Array(rt, static_cast<size_t>(_cx1)); for (size_t _i = 0; _i < _cx1; _i++) _cx2.setValueAtIndex(rt, _i, [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); return _cx2; }()); return _cx0; }(); }
+static void complex_encode_ref_CompilerSettings(jsi::Runtime& rt, const jsi::Value& value, rc::Writer& w, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32");
+  { if (!value.isObject() || value.asObject(rt).isArray(rt)) throw jsi::JSError(rt, "complex object expected");
+    auto _cx0 = value.asObject(rt);
+    auto _cx1 = _cx0.getProperty(rt, "mode");
+    if (!_cx1.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx1.getString(rt).utf8(rt));
+    auto _cx2 = _cx0.getProperty(rt, "baseUrl");
+    if (!_cx2.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx2.getString(rt).utf8(rt));
+    auto _cx3 = _cx0.getProperty(rt, "apiKey");
+    if (!_cx3.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx3.getString(rt).utf8(rt));
+    auto _cx4 = _cx0.getProperty(rt, "model");
+    if (!_cx4.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx4.getString(rt).utf8(rt));
+    auto _cx5 = _cx0.getProperty(rt, "autoGrow");
+    if (!_cx5.isBool()) throw jsi::JSError(rt, "complex boolean expected");
+    w.push_bool(_cx5.getBool());
+    auto _cx6 = _cx0.getProperty(rt, "updatedAt");
+    if (!_cx6.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx6.getString(rt).utf8(rt));
+  }
+}
+static jsi::Value complex_decode_ref_CompilerSettings(jsi::Runtime& rt, rc::Reader& r, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32"); return [&]() -> jsi::Value { auto _cx0 = jsi::Object(rt); _cx0.setProperty(rt, "mode", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "baseUrl", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "apiKey", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "model", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "autoGrow", jsi::Value(r.read_bool())); _cx0.setProperty(rt, "updatedAt", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); return _cx0; }(); }
+static void complex_encode_ref_CompilerRun(jsi::Runtime& rt, const jsi::Value& value, rc::Writer& w, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32");
+  { if (!value.isObject() || value.asObject(rt).isArray(rt)) throw jsi::JSError(rt, "complex object expected");
+    auto _cx0 = value.asObject(rt);
+    auto _cx1 = _cx0.getProperty(rt, "trigger");
+    if (!_cx1.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx1.getString(rt).utf8(rt));
+    auto _cx2 = _cx0.getProperty(rt, "outcome");
+    if (!_cx2.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx2.getString(rt).utf8(rt));
+    auto _cx3 = _cx0.getProperty(rt, "detail");
+    if (!_cx3.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx3.getString(rt).utf8(rt));
+    auto _cx4 = _cx0.getProperty(rt, "createdAt");
+    if (!_cx4.isString()) throw jsi::JSError(rt, "complex string expected");
+    w.push_string(_cx4.getString(rt).utf8(rt));
+  }
+}
+static jsi::Value complex_decode_ref_CompilerRun(jsi::Runtime& rt, rc::Reader& r, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32"); return [&]() -> jsi::Value { auto _cx0 = jsi::Object(rt); _cx0.setProperty(rt, "trigger", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "outcome", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "detail", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); _cx0.setProperty(rt, "createdAt", [&]() -> jsi::Value { auto _s = r.read_string_view(); return jsi::String::createFromUtf8(rt, _s.data, _s.size); }()); return _cx0; }(); }
 static void complex_encode_ref_NormalizedMetricSample(jsi::Runtime& rt, const jsi::Value& value, rc::Writer& w, size_t _depth) { if (_depth > 32) throw std::runtime_error("complex value depth exceeds 32");
   { if (!value.isObject() || value.asObject(rt).isArray(rt)) throw jsi::JSError(rt, "complex object expected");
     auto _cx0 = value.asObject(rt);
@@ -899,29 +1003,255 @@ static jsi::Value decode_body_getCompilerPayload(jsi::Runtime& rt, jsi::Object& 
   const auto& _prop_11 = _properties[11];
   const auto& _prop_12 = _properties[12];
   const auto& _prop_13 = _properties[13];
+  const auto& _prop_14 = _properties[14];
+  const auto& _prop_15 = _properties[15];
+  const auto& _prop_16 = _properties[16];
+  const auto& _prop_17 = _properties[17];
+  const auto& _prop_18 = _properties[18];
+  const auto& _prop_19 = _properties[19];
+  const auto& _prop_20 = _properties[20];
+  const auto& _prop_21 = _properties[21];
+  const auto& _prop_22 = _properties[22];
+  const auto& _prop_23 = _properties[23];
+  const auto& _prop_24 = _properties[24];
+  const auto& _prop_25 = _properties[25];
+  const auto& _prop_26 = _properties[26];
+  const auto& _prop_27 = _properties[27];
   { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n);
     for (size_t _i = 0; _i < _n; _i++) { auto _obj = jsi::Object(rt);
       { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_1, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
       { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_2, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
       { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_3, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
       { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_4, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
-      _obj.setProperty(rt, _prop_5, (double)r.read_uvar());
-      _obj.setProperty(rt, _prop_6, r.read_f64());
-      _obj.setProperty(rt, _prop_7, r.read_f64());
-      _obj.setProperty(rt, _prop_8, r.read_f64());
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_5, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } _obj.setProperty(rt, _prop_6, _arr); }
+      { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } _obj.setProperty(rt, _prop_7, _arr); }
+      _obj.setProperty(rt, _prop_8, (double)r.read_uvar());
+      _obj.setProperty(rt, _prop_9, r.read_f64());
+      _obj.setProperty(rt, _prop_10, r.read_f64());
+      _obj.setProperty(rt, _prop_11, r.read_f64());
       _arr.setValueAtIndex(rt, _i, std::move(_obj)); }
     resultObj.setProperty(rt, _prop_0, _arr); }
-  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_9, _arr); }
-  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_10, _arr); }
-  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_11, _arr); }
-  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_12, _arr); }
-  resultObj.setProperty(rt, _prop_13, r.read_bool());
+  { auto _s = r.read_string_view(); resultObj.setProperty(rt, _prop_12, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  resultObj.setProperty(rt, _prop_13, (double)r.read_uvar());
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n);
+    for (size_t _i = 0; _i < _n; _i++) { auto _obj = jsi::Object(rt);
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_15, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      _obj.setProperty(rt, _prop_16, (double)r.read_uvar());
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_17, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_18, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_19, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_20, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } _obj.setProperty(rt, _prop_21, _arr); }
+      _arr.setValueAtIndex(rt, _i, std::move(_obj)); }
+    resultObj.setProperty(rt, _prop_14, _arr); }
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n);
+    for (size_t _i = 0; _i < _n; _i++) { auto _obj = jsi::Object(rt);
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_15, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      _obj.setProperty(rt, _prop_16, (double)r.read_uvar());
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_17, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_18, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_19, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_20, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } _obj.setProperty(rt, _prop_21, _arr); }
+      _arr.setValueAtIndex(rt, _i, std::move(_obj)); }
+    resultObj.setProperty(rt, _prop_22, _arr); }
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n);
+    for (size_t _i = 0; _i < _n; _i++) { auto _obj = jsi::Object(rt);
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_15, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      _obj.setProperty(rt, _prop_16, (double)r.read_uvar());
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_17, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_18, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_19, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_20, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+      { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } _obj.setProperty(rt, _prop_21, _arr); }
+      _arr.setValueAtIndex(rt, _i, std::move(_obj)); }
+    resultObj.setProperty(rt, _prop_23, _arr); }
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_24, _arr); }
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_25, _arr); }
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_26, _arr); }
+  resultObj.setProperty(rt, _prop_27, r.read_bool());
   return std::move(resultObj);
 }
 static jsi::Value decode_getCompilerPayload(jsi::Runtime& rt, rc::Reader& r) {
   auto resultObj = jsi::Object(rt);
-  const std::array<jsi::PropNameID, 14> _properties{jsi::PropNameID::forAscii(rt, "connectedMetrics"), jsi::PropNameID::forAscii(rt, "metricKey"), jsi::PropNameID::forAscii(rt, "displayName"), jsi::PropNameID::forAscii(rt, "domain"), jsi::PropNameID::forAscii(rt, "unit"), jsi::PropNameID::forAscii(rt, "sampleDays"), jsi::PropNameID::forAscii(rt, "latestValue"), jsi::PropNameID::forAscii(rt, "sevenDayAvg"), jsi::PropNameID::forAscii(rt, "zScore"), jsi::PropNameID::forAscii(rt, "activeArtifactSummaries"), jsi::PropNameID::forAscii(rt, "policyRules"), jsi::PropNameID::forAscii(rt, "allowedPrimitives"), jsi::PropNameID::forAscii(rt, "osWidgetPrimitives"), jsi::PropNameID::forAscii(rt, "rawTelemetryIncluded")};
+  const std::array<jsi::PropNameID, 28> _properties{jsi::PropNameID::forAscii(rt, "connectedMetrics"), jsi::PropNameID::forAscii(rt, "metricKey"), jsi::PropNameID::forAscii(rt, "displayName"), jsi::PropNameID::forAscii(rt, "domain"), jsi::PropNameID::forAscii(rt, "unit"), jsi::PropNameID::forAscii(rt, "defaultAggregation"), jsi::PropNameID::forAscii(rt, "dimensions"), jsi::PropNameID::forAscii(rt, "recommendedPrimitives"), jsi::PropNameID::forAscii(rt, "sampleDays"), jsi::PropNameID::forAscii(rt, "latestValue"), jsi::PropNameID::forAscii(rt, "sevenDayAvg"), jsi::PropNameID::forAscii(rt, "zScore"), jsi::PropNameID::forAscii(rt, "today"), jsi::PropNameID::forAscii(rt, "evolutionStage"), jsi::PropNameID::forAscii(rt, "activeArtifacts"), jsi::PropNameID::forAscii(rt, "id"), jsi::PropNameID::forAscii(rt, "version"), jsi::PropNameID::forAscii(rt, "status"), jsi::PropNameID::forAscii(rt, "target"), jsi::PropNameID::forAscii(rt, "title"), jsi::PropNameID::forAscii(rt, "component"), jsi::PropNameID::forAscii(rt, "metricKeys"), jsi::PropNameID::forAscii(rt, "pendingArtifacts"), jsi::PropNameID::forAscii(rt, "dismissedArtifacts"), jsi::PropNameID::forAscii(rt, "policyRules"), jsi::PropNameID::forAscii(rt, "allowedPrimitives"), jsi::PropNameID::forAscii(rt, "osWidgetPrimitives"), jsi::PropNameID::forAscii(rt, "rawTelemetryIncluded")};
   return decode_body_getCompilerPayload(rt, resultObj, r, _properties.data());
+}
+
+static void encode_body_getCompilerState(jsi::Runtime& rt, const jsi::Object& argsObj, rc::Writer& w, const jsi::PropNameID* _properties) {
+}
+static void encode_getCompilerState(jsi::Runtime& rt, const jsi::Value& args, rc::Writer& w) {
+  w.push_u8(15); w.push_u8(0); // cmd_id = 15 LE
+  auto argsObj = args.asObject(rt);
+  const std::array<jsi::PropNameID, 0> _properties{};
+  encode_body_getCompilerState(rt, argsObj, w, _properties.data());
+}
+
+static jsi::Value decode_body_getCompilerState(jsi::Runtime& rt, jsi::Object& resultObj, rc::Reader& r, const jsi::PropNameID* _properties) {
+  const auto& _prop_0 = _properties[0];
+  const auto& _prop_1 = _properties[1];
+  const auto& _prop_2 = _properties[2];
+  const auto& _prop_3 = _properties[3];
+  const auto& _prop_4 = _properties[4];
+  const auto& _prop_5 = _properties[5];
+  const auto& _prop_6 = _properties[6];
+  const auto& _prop_7 = _properties[7];
+  const auto& _prop_8 = _properties[8];
+  const auto& _prop_9 = _properties[9];
+  const auto& _prop_10 = _properties[10];
+  const auto& _prop_11 = _properties[11];
+  const auto& _prop_12 = _properties[12];
+  const auto& _prop_13 = _properties[13];
+  const auto& _prop_14 = _properties[14];
+  { auto _obj = jsi::Object(rt);
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_1, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_2, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_3, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_4, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    _obj.setProperty(rt, _prop_5, r.read_bool());
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_6, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    resultObj.setProperty(rt, _prop_0, _obj); }
+  resultObj.setProperty(rt, _prop_7, r.read_bool());
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_8, _arr); }
+  { auto _tag = r.read_u8(); if (_tag == 0) { resultObj.setProperty(rt, _prop_9, jsi::Value::null()); } else { { auto _obj = jsi::Object(rt);
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_10, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_11, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_12, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_13, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  resultObj.setProperty(rt, _prop_9, _obj); } } }
+  resultObj.setProperty(rt, _prop_14, (double)r.read_uvar());
+  return std::move(resultObj);
+}
+static jsi::Value decode_getCompilerState(jsi::Runtime& rt, rc::Reader& r) {
+  auto resultObj = jsi::Object(rt);
+  const std::array<jsi::PropNameID, 15> _properties{jsi::PropNameID::forAscii(rt, "settings"), jsi::PropNameID::forAscii(rt, "mode"), jsi::PropNameID::forAscii(rt, "baseUrl"), jsi::PropNameID::forAscii(rt, "apiKey"), jsi::PropNameID::forAscii(rt, "model"), jsi::PropNameID::forAscii(rt, "autoGrow"), jsi::PropNameID::forAscii(rt, "updatedAt"), jsi::PropNameID::forAscii(rt, "ready"), jsi::PropNameID::forAscii(rt, "issues"), jsi::PropNameID::forAscii(rt, "lastRun"), jsi::PropNameID::forAscii(rt, "trigger"), jsi::PropNameID::forAscii(rt, "outcome"), jsi::PropNameID::forAscii(rt, "detail"), jsi::PropNameID::forAscii(rt, "createdAt"), jsi::PropNameID::forAscii(rt, "autoRunsToday")};
+  return decode_body_getCompilerState(rt, resultObj, r, _properties.data());
+}
+
+static void encode_body_recordCompilerRun(jsi::Runtime& rt, const jsi::Object& argsObj, rc::Writer& w, const jsi::PropNameID* _properties) {
+  const auto& _prop_0 = _properties[0];
+  const auto& _prop_1 = _properties[1];
+  const auto& _prop_2 = _properties[2];
+  { auto _v = argsObj.getProperty(rt, _prop_0).getString(rt).utf8(rt); w.push_string(_v); }
+  { auto _v = argsObj.getProperty(rt, _prop_1).getString(rt).utf8(rt); w.push_string(_v); }
+  { auto _v = argsObj.getProperty(rt, _prop_2).getString(rt).utf8(rt); w.push_string(_v); }
+}
+static void encode_recordCompilerRun(jsi::Runtime& rt, const jsi::Value& args, rc::Writer& w) {
+  w.push_u8(17); w.push_u8(0); // cmd_id = 17 LE
+  auto argsObj = args.asObject(rt);
+  const std::array<jsi::PropNameID, 3> _properties{jsi::PropNameID::forAscii(rt, "trigger"), jsi::PropNameID::forAscii(rt, "outcome"), jsi::PropNameID::forAscii(rt, "detail")};
+  encode_body_recordCompilerRun(rt, argsObj, w, _properties.data());
+}
+
+// (Tier 1 positional) 개별 인자 → 직접 인코딩. argsObj 경유 대비 JSI 프로퍼티 조회 3회 제거.
+static void encode_pos_recordCompilerRun(jsi::Runtime& rt, const jsi::Value* argv, size_t argc, rc::Writer& w) {
+  if (argc != 3) throw jsi::JSError(rt, "unikit: recordCompilerRun expects 3 positional argument(s), got " + std::to_string(argc));
+  w.push_u8(17); w.push_u8(0); // cmd_id = 17 LE
+  { auto _s = argv[0].asString(rt).utf8(rt); w.push_string(_s); }
+  { auto _s = argv[1].asString(rt).utf8(rt); w.push_string(_s); }
+  { auto _s = argv[2].asString(rt).utf8(rt); w.push_string(_s); }
+}
+
+static jsi::Value decode_body_recordCompilerRun(jsi::Runtime& rt, jsi::Object& resultObj, rc::Reader& r, const jsi::PropNameID* _properties) {
+  const auto& _prop_0 = _properties[0];
+  const auto& _prop_1 = _properties[1];
+  const auto& _prop_2 = _properties[2];
+  const auto& _prop_3 = _properties[3];
+  const auto& _prop_4 = _properties[4];
+  const auto& _prop_5 = _properties[5];
+  const auto& _prop_6 = _properties[6];
+  const auto& _prop_7 = _properties[7];
+  const auto& _prop_8 = _properties[8];
+  const auto& _prop_9 = _properties[9];
+  const auto& _prop_10 = _properties[10];
+  const auto& _prop_11 = _properties[11];
+  const auto& _prop_12 = _properties[12];
+  const auto& _prop_13 = _properties[13];
+  const auto& _prop_14 = _properties[14];
+  { auto _obj = jsi::Object(rt);
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_1, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_2, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_3, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_4, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    _obj.setProperty(rt, _prop_5, r.read_bool());
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_6, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    resultObj.setProperty(rt, _prop_0, _obj); }
+  resultObj.setProperty(rt, _prop_7, r.read_bool());
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_8, _arr); }
+  { auto _tag = r.read_u8(); if (_tag == 0) { resultObj.setProperty(rt, _prop_9, jsi::Value::null()); } else { { auto _obj = jsi::Object(rt);
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_10, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_11, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_12, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_13, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  resultObj.setProperty(rt, _prop_9, _obj); } } }
+  resultObj.setProperty(rt, _prop_14, (double)r.read_uvar());
+  return std::move(resultObj);
+}
+static jsi::Value decode_recordCompilerRun(jsi::Runtime& rt, rc::Reader& r) {
+  auto resultObj = jsi::Object(rt);
+  const std::array<jsi::PropNameID, 15> _properties{jsi::PropNameID::forAscii(rt, "settings"), jsi::PropNameID::forAscii(rt, "mode"), jsi::PropNameID::forAscii(rt, "baseUrl"), jsi::PropNameID::forAscii(rt, "apiKey"), jsi::PropNameID::forAscii(rt, "model"), jsi::PropNameID::forAscii(rt, "autoGrow"), jsi::PropNameID::forAscii(rt, "updatedAt"), jsi::PropNameID::forAscii(rt, "ready"), jsi::PropNameID::forAscii(rt, "issues"), jsi::PropNameID::forAscii(rt, "lastRun"), jsi::PropNameID::forAscii(rt, "trigger"), jsi::PropNameID::forAscii(rt, "outcome"), jsi::PropNameID::forAscii(rt, "detail"), jsi::PropNameID::forAscii(rt, "createdAt"), jsi::PropNameID::forAscii(rt, "autoRunsToday")};
+  return decode_body_recordCompilerRun(rt, resultObj, r, _properties.data());
+}
+
+static void encode_body_updateCompilerSettings(jsi::Runtime& rt, const jsi::Object& argsObj, rc::Writer& w, const jsi::PropNameID* _properties) {
+  const auto& _prop_0 = _properties[0];
+  const auto& _prop_1 = _properties[1];
+  const auto& _prop_2 = _properties[2];
+  const auto& _prop_3 = _properties[3];
+  const auto& _prop_4 = _properties[4];
+  { auto _v = argsObj.getProperty(rt, _prop_0).getString(rt).utf8(rt); w.push_string(_v); }
+  { auto _v = argsObj.getProperty(rt, _prop_1).getString(rt).utf8(rt); w.push_string(_v); }
+  { auto _v = argsObj.getProperty(rt, _prop_2).getString(rt).utf8(rt); w.push_string(_v); }
+  { auto _v = argsObj.getProperty(rt, _prop_3).getString(rt).utf8(rt); w.push_string(_v); }
+  { auto _v = argsObj.getProperty(rt, _prop_4).getBool(); w.push_bool(_v); }
+}
+static void encode_updateCompilerSettings(jsi::Runtime& rt, const jsi::Value& args, rc::Writer& w) {
+  w.push_u8(16); w.push_u8(0); // cmd_id = 16 LE
+  auto argsObj = args.asObject(rt);
+  const std::array<jsi::PropNameID, 5> _properties{jsi::PropNameID::forAscii(rt, "mode"), jsi::PropNameID::forAscii(rt, "baseUrl"), jsi::PropNameID::forAscii(rt, "apiKey"), jsi::PropNameID::forAscii(rt, "model"), jsi::PropNameID::forAscii(rt, "autoGrow")};
+  encode_body_updateCompilerSettings(rt, argsObj, w, _properties.data());
+}
+
+static jsi::Value decode_body_updateCompilerSettings(jsi::Runtime& rt, jsi::Object& resultObj, rc::Reader& r, const jsi::PropNameID* _properties) {
+  const auto& _prop_0 = _properties[0];
+  const auto& _prop_1 = _properties[1];
+  const auto& _prop_2 = _properties[2];
+  const auto& _prop_3 = _properties[3];
+  const auto& _prop_4 = _properties[4];
+  const auto& _prop_5 = _properties[5];
+  const auto& _prop_6 = _properties[6];
+  const auto& _prop_7 = _properties[7];
+  const auto& _prop_8 = _properties[8];
+  const auto& _prop_9 = _properties[9];
+  const auto& _prop_10 = _properties[10];
+  const auto& _prop_11 = _properties[11];
+  const auto& _prop_12 = _properties[12];
+  const auto& _prop_13 = _properties[13];
+  const auto& _prop_14 = _properties[14];
+  { auto _obj = jsi::Object(rt);
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_1, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_2, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_3, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_4, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    _obj.setProperty(rt, _prop_5, r.read_bool());
+    { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_6, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+    resultObj.setProperty(rt, _prop_0, _obj); }
+  resultObj.setProperty(rt, _prop_7, r.read_bool());
+  { auto _n = r.read_uvar(); auto _arr = jsi::Array(rt, (size_t)_n); for (size_t _i = 0; _i < _n; _i++) { auto _s = r.read_string_view(); _arr.setValueAtIndex(rt, _i, jsi::String::createFromUtf8(rt, _s.data, _s.size)); } resultObj.setProperty(rt, _prop_8, _arr); }
+  { auto _tag = r.read_u8(); if (_tag == 0) { resultObj.setProperty(rt, _prop_9, jsi::Value::null()); } else { { auto _obj = jsi::Object(rt);
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_10, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_11, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_12, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  { auto _s = r.read_string_view(); _obj.setProperty(rt, _prop_13, jsi::String::createFromUtf8(rt, _s.data, _s.size)); }
+  resultObj.setProperty(rt, _prop_9, _obj); } } }
+  resultObj.setProperty(rt, _prop_14, (double)r.read_uvar());
+  return std::move(resultObj);
+}
+static jsi::Value decode_updateCompilerSettings(jsi::Runtime& rt, rc::Reader& r) {
+  auto resultObj = jsi::Object(rt);
+  const std::array<jsi::PropNameID, 15> _properties{jsi::PropNameID::forAscii(rt, "settings"), jsi::PropNameID::forAscii(rt, "mode"), jsi::PropNameID::forAscii(rt, "baseUrl"), jsi::PropNameID::forAscii(rt, "apiKey"), jsi::PropNameID::forAscii(rt, "model"), jsi::PropNameID::forAscii(rt, "autoGrow"), jsi::PropNameID::forAscii(rt, "updatedAt"), jsi::PropNameID::forAscii(rt, "ready"), jsi::PropNameID::forAscii(rt, "issues"), jsi::PropNameID::forAscii(rt, "lastRun"), jsi::PropNameID::forAscii(rt, "trigger"), jsi::PropNameID::forAscii(rt, "outcome"), jsi::PropNameID::forAscii(rt, "detail"), jsi::PropNameID::forAscii(rt, "createdAt"), jsi::PropNameID::forAscii(rt, "autoRunsToday")};
+  return decode_body_updateCompilerSettings(rt, resultObj, r, _properties.data());
 }
 
 static void encode_complex_applyUserPolicy(jsi::Runtime& rt, const jsi::Value& args, rc::Writer& w) {
@@ -1159,6 +1489,21 @@ bool encode_bound(Runtime& rt, const BoundCodecContext& context, const Value& ar
       auto argsObj = args.asObject(rt);
       encode_body_getCompilerPayload(rt, argsObj, w, context.input.data()); return true;
     }
+    case 15: {
+      w.push_u8(15); w.push_u8(0);
+      auto argsObj = args.asObject(rt);
+      encode_body_getCompilerState(rt, argsObj, w, context.input.data()); return true;
+    }
+    case 17: {
+      w.push_u8(17); w.push_u8(0);
+      auto argsObj = args.asObject(rt);
+      encode_body_recordCompilerRun(rt, argsObj, w, context.input.data()); return true;
+    }
+    case 16: {
+      w.push_u8(16); w.push_u8(0);
+      auto argsObj = args.asObject(rt);
+      encode_body_updateCompilerSettings(rt, argsObj, w, context.input.data()); return true;
+    }
     case 11: encode_complex_applyUserPolicy(rt, args, w); return true;
     case 7: encode_complex_confirmArtifact(rt, args, w); return true;
     case 3: encode_complex_connectSource(rt, args, w); return true;
@@ -1182,6 +1527,18 @@ Value decode_bound(Runtime& rt, const BoundCodecContext& context, rc::Reader& r)
       auto resultObj = jsi::Object(rt);
       return decode_body_getCompilerPayload(rt, resultObj, r, context.output.data());
     }
+    case 15: {
+      auto resultObj = jsi::Object(rt);
+      return decode_body_getCompilerState(rt, resultObj, r, context.output.data());
+    }
+    case 17: {
+      auto resultObj = jsi::Object(rt);
+      return decode_body_recordCompilerRun(rt, resultObj, r, context.output.data());
+    }
+    case 16: {
+      auto resultObj = jsi::Object(rt);
+      return decode_body_updateCompilerSettings(rt, resultObj, r, context.output.data());
+    }
     case 11: return decode_complex_applyUserPolicy(rt, r);
     case 7: return decode_complex_confirmArtifact(rt, r);
     case 3: return decode_complex_connectSource(rt, r);
@@ -1201,6 +1558,9 @@ Value decode_bound(Runtime& rt, const BoundCodecContext& context, rc::Reader& r)
 
 bool encode_by_name(Runtime& rt, const std::string& name, const Value& args, rc::Writer& w) {
   if (name == "getCompilerPayload") { encode_getCompilerPayload(rt, args, w); return true; }
+  if (name == "getCompilerState") { encode_getCompilerState(rt, args, w); return true; }
+  if (name == "recordCompilerRun") { encode_recordCompilerRun(rt, args, w); return true; }
+  if (name == "updateCompilerSettings") { encode_updateCompilerSettings(rt, args, w); return true; }
   if (name == "applyUserPolicy") { encode_complex_applyUserPolicy(rt, args, w); return true; }
   if (name == "confirmArtifact") { encode_complex_confirmArtifact(rt, args, w); return true; }
   if (name == "connectSource") { encode_complex_connectSource(rt, args, w); return true; }
@@ -1219,6 +1579,9 @@ bool encode_by_name(Runtime& rt, const std::string& name, const Value& args, rc:
 
 Value decode_by_name(Runtime& rt, const std::string& name, rc::Reader& r) {
   if (name == "getCompilerPayload") return decode_getCompilerPayload(rt, r);
+  if (name == "getCompilerState") return decode_getCompilerState(rt, r);
+  if (name == "recordCompilerRun") return decode_recordCompilerRun(rt, r);
+  if (name == "updateCompilerSettings") return decode_updateCompilerSettings(rt, r);
   if (name == "applyUserPolicy") return decode_complex_applyUserPolicy(rt, r);
   if (name == "confirmArtifact") return decode_complex_confirmArtifact(rt, r);
   if (name == "connectSource") return decode_complex_connectSource(rt, r);
@@ -1238,6 +1601,9 @@ Value decode_by_name(Runtime& rt, const std::string& name, rc::Reader& r) {
 bool encode_by_id(Runtime& rt, uint16_t cmd_id, const Value& args, rc::Writer& w) {
   switch (cmd_id) {
     case 13: encode_getCompilerPayload(rt, args, w); return true;
+    case 15: encode_getCompilerState(rt, args, w); return true;
+    case 17: encode_recordCompilerRun(rt, args, w); return true;
+    case 16: encode_updateCompilerSettings(rt, args, w); return true;
     case 11: encode_complex_applyUserPolicy(rt, args, w); return true;
     case 7: encode_complex_confirmArtifact(rt, args, w); return true;
     case 3: encode_complex_connectSource(rt, args, w); return true;
@@ -1258,6 +1624,9 @@ bool encode_by_id(Runtime& rt, uint16_t cmd_id, const Value& args, rc::Writer& w
 Value decode_by_id(Runtime& rt, uint16_t cmd_id, rc::Reader& r) {
   switch (cmd_id) {
     case 13: return decode_getCompilerPayload(rt, r);
+    case 15: return decode_getCompilerState(rt, r);
+    case 17: return decode_recordCompilerRun(rt, r);
+    case 16: return decode_updateCompilerSettings(rt, r);
     case 11: return decode_complex_applyUserPolicy(rt, r);
     case 7: return decode_complex_confirmArtifact(rt, r);
     case 3: return decode_complex_connectSource(rt, r);
@@ -1277,6 +1646,9 @@ Value decode_by_id(Runtime& rt, uint16_t cmd_id, rc::Reader& r) {
 
 bool has_static_codec(const std::string& name) {
   if (name == "getCompilerPayload") return true;
+  if (name == "getCompilerState") return true;
+  if (name == "recordCompilerRun") return true;
+  if (name == "updateCompilerSettings") return true;
   if (name == "applyUserPolicy") return true;
   if (name == "confirmArtifact") return true;
   if (name == "connectSource") return true;
@@ -1296,6 +1668,9 @@ bool has_static_codec(const std::string& name) {
 bool has_static_codec_id(uint16_t cmd_id) {
   switch (cmd_id) {
     case 13: return true;
+    case 15: return true;
+    case 17: return true;
+    case 16: return true;
     case 11: return true;
     case 7: return true;
     case 3: return true;
@@ -1315,14 +1690,14 @@ bool has_static_codec_id(uint16_t cmd_id) {
 
 /// (Tier 1) positional 인자를 직접 인코딩 가능한 cmd_id 집합 — JS 폴백 판별용.
 bool has_pos_codec(uint16_t cmd_id) {
-
+  if (cmd_id == 17) return true;
   return false;
 }
 
 /// (Tier 1) 개별 Value 인자 → postcard 바이트. 명령별 코덱이 argc를 정확히 검증한다.
 void encode_pos_by_id(jsi::Runtime& rt, uint16_t cmd_id, const jsi::Value* argv, size_t argc, rc::Writer& w) {
   switch (cmd_id) {
-
+    case 17: encode_pos_recordCompilerRun(rt, argv, argc, w); return;
     default: throw JSError(rt, "unikit: no positional codec for cmd_id " + std::to_string(cmd_id));
   }
 }

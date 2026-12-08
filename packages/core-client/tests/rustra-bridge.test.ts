@@ -2,6 +2,8 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runCompilerGrowth } from "../src/compiler";
+import type { CompilerPayload } from "../src/contract";
 import { createBunOneClient, disposeBunOneClient } from "../src/bun";
 
 const tempDir = mkdtempSync(join(tmpdir(), "one-rustra-bridge-"));
@@ -138,5 +140,91 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     });
     expect(rejected.accepted).toBe(false);
     expect(rejected.errors.length).toBeGreaterThan(0);
+  });
+
+  test("grows through a local OpenAI-compatible server, with one repair round", async () => {
+    const seen: Array<{ path: string; authorization?: string; body: Record<string, unknown> }> = [];
+    let brokenFirst = true;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        const url = new URL(request.url);
+        seen.push({
+          path: url.pathname,
+          authorization: request.headers.get("authorization") ?? undefined,
+          body: (await request.json()) as Record<string, unknown>,
+        });
+        const messages = seen.at(-1)!.body.messages as Array<{ role: string; content: string }>;
+        const user = messages.find((message) => message.role === "user")!.content;
+        const payload = JSON.parse(user.slice(user.indexOf("{"))) as CompilerPayload;
+        const metric = payload.connectedMetrics[0]!;
+        const view = (component: string, dataBindings: Record<string, string>) => ({
+          title: `컴파일 테스트 ${component} ${payload.today}`,
+          rationale: "로컬 서버 경로 검증용 제안입니다.",
+          status: "proposed",
+          target: "app_autofeed",
+          queries: [
+            {
+              id: "q1",
+              metricKey: brokenFirst ? "nope.metric" : metric.metricKey,
+              aggregation: metric.defaultAggregation,
+              rangeDays: 14,
+            },
+          ],
+          view: { id: "root", component, props: {}, dataBindings, children: [] },
+          alerts: [],
+          autoAddPolicy: "manual",
+        });
+        const artifact = view("TrendAgainstBaseline", {
+          primary: "$queries.q1",
+          baseline: "$queries.q1.baselineValue",
+        });
+        brokenFirst = false;
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify(artifact) } }],
+        });
+      },
+    });
+    const state = await client.updateCompilerSettings({
+      mode: "local",
+      baseUrl: `http://127.0.0.1:${server.port}`,
+      apiKey: "",
+      model: "mock-model",
+      autoGrow: true,
+    });
+    expect(state.ready).toBe(true);
+    expect(state.settings.baseUrl).toBe(`http://127.0.0.1:${server.port}`);
+
+    const grown = await runCompilerGrowth(client, "auto");
+    server.stop(true);
+    expect(grown.outcome).toBe("accepted");
+    if (grown.outcome !== "accepted") throw new Error(grown.detail);
+    expect(grown.detail).toMatch(/^컴파일 테스트 TrendAgainstBaseline \d{4}-\d{2}-\d{2}$/);
+    expect(grown.state.lastRun?.outcome).toBe("accepted");
+    expect(grown.state.autoRunsToday).toBe(1);
+    const proposal = grown.snapshot.autoFeed.find(
+      (item) => item.artifact.title === grown.detail,
+    );
+    expect(proposal?.artifact.view.component).toBe("TrendAgainstBaseline");
+    expect(proposal?.artifact.queries[0]?.metricKey).toBe("github.commits.daily");
+
+    expect(seen.map((request) => request.path)).toEqual([
+      "/v1/chat/completions",
+      "/v1/chat/completions",
+    ]);
+    expect(seen[0]?.authorization).toBeUndefined();
+    expect(seen[0]?.body).toMatchObject({
+      model: "mock-model",
+      response_format: { type: "json_object" },
+    });
+    const repair = (seen[1]!.body.messages as Array<{ role: string; content: string }>).at(-1)!;
+    expect(repair.content).toContain("unknown metricKey 'nope.metric'");
+
+    const offline = await runCompilerGrowth(client, "manual", { timeoutMs: 500 });
+    expect(offline.outcome).toBe("failed");
+    expect(offline.detail).toContain("연결하지 못했습니다");
+    expect(offline.state.lastRun?.outcome).toBe("failed");
+    expect(offline.state.autoRunsToday).toBe(1);
   });
 });

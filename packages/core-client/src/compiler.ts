@@ -1,0 +1,357 @@
+import type {
+  AppSnapshot,
+  CompilerPayload,
+  CompilerRunTrigger,
+  CompilerSettings,
+  CompilerState,
+  OneEngineClient,
+  RecordCompilerRunInput,
+} from "./contract";
+
+export type CompilerFetch = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface CompilerDeps {
+  fetch?: CompilerFetch;
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export const COMPILER_TIMEOUT_MS = 120_000;
+const MAX_ATTEMPTS = 2;
+const JSON_MODE_REJECTED = new Set([400, 422]);
+const HYDRATED_FIELDS = [
+  "currentValue",
+  "previousValue",
+  "deltaPct",
+  "targetValue",
+  "baselineValue",
+  "zScore",
+  "pearsonR",
+  "timeSeries",
+  "groupedSeries",
+  "dailyCounts",
+  "pairedSeries",
+  "summary",
+  "suggestedActions",
+  "knownDimensions",
+] as const;
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+interface ChatCompletionResponse {
+  choices?: Array<{ message?: { content?: unknown } | null } | null>;
+  error?: { message?: string } | null;
+}
+
+interface ModelsResponse {
+  data?: Array<{ id: string }>;
+}
+
+function compilerRoot(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, "");
+  const match = /^(https?:\/\/[^/?#]+)([^?#]*)/i.exec(trimmed);
+  const path = match?.[2] ?? "";
+  return path && path !== "/" ? trimmed : `${trimmed}/v1`;
+}
+
+export function compilerEndpoint(baseUrl: string): string {
+  return `${compilerRoot(baseUrl)}/chat/completions`;
+}
+
+export function compilerModelsEndpoint(baseUrl: string): string {
+  return `${compilerRoot(baseUrl)}/models`;
+}
+
+export function buildCompilerMessages(payload: CompilerPayload): ChatMessage[] {
+  const metrics = payload.connectedMetrics
+    .map((metric) =>
+      metric.dimensions.length
+        ? `${metric.metricKey} (dimensions: ${metric.dimensions.join(", ")})`
+        : `${metric.metricKey}`,
+    )
+    .join("\n");
+  const system = [
+    "You are the growth compiler for \"One\", a personal data dashboard with a pinned board of widgets.",
+    "You receive aggregated metric summaries (never raw records) and the current board state.",
+    "Answer with exactly ONE widget proposal as a single JSON object. No markdown, no code fences, no explanation.",
+    "",
+    "Artifact JSON shape:",
+    "{\"title\": string, \"rationale\": string, \"status\": \"proposed\" or \"patch_pending\", \"target\": \"app_autofeed\",",
+    " \"parentArtifactId\": string (only for patch_pending), \"queries\": [...], \"view\": {...}, \"alerts\": [], \"autoAddPolicy\": \"manual\"}",
+    "queries: 1-2 items of {\"id\": \"q1\", \"metricKey\": string, \"aggregation\": \"sum\"|\"avg\"|\"latest\"|\"max\"|\"min\", \"rangeDays\": 1-365, \"groupBy\"?: string}",
+    "view: {\"id\": \"root\", \"component\": string, \"props\": {string: string}, \"dataBindings\": {string: string}, \"children\": []}",
+    "A binding value is \"$queries.<queryId>\" or \"$queries.<queryId>.<field>\" where field is one of:",
+    `  ${HYDRATED_FIELDS.join(", ")}`,
+    "",
+    "Primitive recipes (bindings shown as name -> value):",
+    "- MetricStatCard: primary, trend -> deltaPct, series -> timeSeries. props: title, unit.",
+    "- ProgressRing: primary, target -> targetValue, series -> timeSeries. props: label, unit, targetValue.",
+    "- TrendAgainstBaseline: primary, baseline -> baselineValue, series -> timeSeries. props: title, unit. Use rangeDays >= 14.",
+    "- PeriodComparisonBar: primary, series -> groupedSeries, knownDimensions -> knownDimensions. The query needs groupBy. props: title, unit.",
+    "- ActivityHeatmap: primary, dailyCounts -> dailyCounts. Use rangeDays 30. props: title, unit.",
+    "- CorrelationScatter: primary (q1), secondary (q2), points -> q1.pairedSeries, pearsonR -> q1.pearsonR. Two queries on two different metrics with the same rangeDays >= 14. props: title, xLabel, yLabel.",
+    "- ActionAlertBanner: primary, actions -> suggestedActions. props: title, unit.",
+    "",
+    "Rules:",
+    "- Write title (16 characters or fewer) and rationale (one sentence) in Korean.",
+    "- props may only use: title, unit, label, targetValue, xLabel, yLabel.",
+    "- target \"os_widget\" is allowed only when component is one of osWidgetPrimitives; otherwise use \"app_autofeed\".",
+    "- Never invent metric keys, numbers or artifact ids.",
+    "- Do not repeat anything listed in activeArtifacts, pendingArtifacts or dismissedArtifacts (same component and same metric keys).",
+    "- Upgrade path: when an active MetricStatCard's metric has sampleDays >= 14 and that artifact has no pending patch, propose a patch_pending TrendAgainstBaseline with parentArtifactId set to that artifact's id and the same metric.",
+    "- Otherwise propose a view that is genuinely different from what exists.",
+    "",
+    `Allowed components: ${payload.allowedPrimitives.join(", ")}`,
+    `OS widget components: ${payload.osWidgetPrimitives.join(", ")}`,
+    "Metric keys:",
+    metrics,
+  ].join("\n");
+  return [
+    { role: "system", content: system },
+    {
+      role: "user",
+      content: `Today is ${payload.today}. Board state and metric summaries as JSON:\n${JSON.stringify(payload)}`,
+    },
+  ];
+}
+
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content))
+    return content
+      .map((part) =>
+        typeof part === "string" ? part : (part as { text?: string } | null)?.text ?? "",
+      )
+      .join("");
+  return "";
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function parseCompilerArtifact(content: unknown): string {
+  const trimmed = contentText(content).trim();
+  const unfenced = trimmed.replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/, "").trim();
+  const start = unfenced.indexOf("{");
+  const end = unfenced.lastIndexOf("}");
+  if (start === -1 || end <= start) throw new Error("모델 응답에 JSON 객체가 없습니다");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(unfenced.slice(start, end + 1));
+  } catch (error) {
+    throw new Error(
+      `모델 응답을 JSON으로 해석하지 못했습니다: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (!isRecord(parsed)) throw new Error("모델 응답이 JSON 객체가 아닙니다");
+  const wrapped = parsed.artifact;
+  const artifact =
+    !("view" in parsed) && isRecord(wrapped) && "view" in wrapped ? wrapped : parsed;
+  return JSON.stringify(artifact);
+}
+
+function describeError(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+export async function requestChatCompletion(
+  settings: CompilerSettings,
+  messages: ChatMessage[],
+  deps: CompilerDeps = {},
+): Promise<string> {
+  const fetchImpl = deps.fetch ?? globalThis.fetch;
+  const endpoint = compilerEndpoint(settings.baseUrl);
+  const headers: Record<string, string> = { "content-type": "application/json" };
+  if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`;
+  const body = (jsonMode: boolean) =>
+    JSON.stringify({
+      model: settings.model,
+      messages,
+      temperature: 0.2,
+      ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+    });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? COMPILER_TIMEOUT_MS);
+  const forwardAbort = () => controller.abort();
+  if (deps.signal?.aborted) controller.abort();
+  else deps.signal?.addEventListener("abort", forwardAbort);
+  try {
+    let response: Response;
+    try {
+      if (controller.signal.aborted) throw new Error("aborted");
+      response = await fetchImpl(endpoint, {
+        method: "POST",
+        headers,
+        body: body(true),
+        signal: controller.signal,
+      });
+      if (!response.ok && JSON_MODE_REJECTED.has(response.status))
+        response = await fetchImpl(endpoint, {
+          method: "POST",
+          headers,
+          body: body(false),
+          signal: controller.signal,
+        });
+    } catch (error) {
+      if (deps.signal?.aborted) throw new Error("요청을 취소했습니다");
+      if (controller.signal.aborted) throw new Error("요청 시간을 초과했습니다");
+      throw new Error(`모델 서버에 연결하지 못했습니다: ${describeError(error)}`);
+    }
+    if (!response.ok)
+      throw new Error(`모델 서버 오류 HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    const payload = (await response.json()) as ChatCompletionResponse;
+    const content = payload.choices?.[0]?.message?.content;
+    if (content == null)
+      throw new Error(payload.error?.message ?? "모델 응답에 내용이 없습니다");
+    return contentText(content);
+  } finally {
+    clearTimeout(timer);
+    if (deps.signal && !deps.signal.aborted)
+      deps.signal.removeEventListener("abort", forwardAbort);
+  }
+}
+
+export async function probeCompiler(
+  settings: CompilerSettings,
+  deps: CompilerDeps = {},
+): Promise<string> {
+  const fetchImpl = deps.fetch ?? globalThis.fetch;
+  const headers: Record<string, string> = {};
+  if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 15_000);
+  try {
+    let response: Response;
+    try {
+      response = await fetchImpl(compilerModelsEndpoint(settings.baseUrl), {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+      });
+    } catch (error) {
+      if (controller.signal.aborted) throw new Error("연결 시간을 초과했습니다");
+      throw new Error(`서버에 연결하지 못했습니다: ${describeError(error)}`);
+    }
+    if (!response.ok)
+      throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    let count: number | undefined;
+    try {
+      count = ((await response.json()) as ModelsResponse).data?.length;
+    } catch {
+      count = undefined;
+    }
+    return count == null ? "서버가 응답했습니다" : `서버가 응답했습니다 · 모델 ${count}개`;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function growthEventKey(snapshot: AppSnapshot): string {
+  const ids = snapshot.lastTriggers.flatMap((trigger) =>
+    trigger.fired ? trigger.proposedArtifactIds : [],
+  );
+  return [...new Set(ids)].sort().join(",");
+}
+
+export type CompilerGrowthResult =
+  | {
+      outcome: "accepted";
+      detail: string;
+      retried: boolean;
+      state: CompilerState;
+      snapshot: AppSnapshot;
+    }
+  | { outcome: "rejected"; detail: string; errors: string[]; state: CompilerState; snapshot: AppSnapshot }
+  | { outcome: "failed"; detail: string; state: CompilerState; snapshot?: AppSnapshot };
+
+function artifactTitle(artifactJson: string): string {
+  try {
+    const title = (JSON.parse(artifactJson) as { title?: unknown }).title;
+    return typeof title === "string" && title.trim() ? title.trim() : "(제목 없음)";
+  } catch {
+    return "(제목 없음)";
+  }
+}
+
+async function record(
+  client: OneEngineClient,
+  input: RecordCompilerRunInput,
+  fallback: CompilerState,
+): Promise<CompilerState> {
+  try {
+    return await client.recordCompilerRun(input);
+  } catch {
+    return fallback;
+  }
+}
+
+export async function runCompilerGrowth(
+  client: OneEngineClient,
+  trigger: CompilerRunTrigger,
+  deps: CompilerDeps = {},
+): Promise<CompilerGrowthResult> {
+  const state = await client.getCompilerState({});
+  if (!state.ready)
+    return {
+      outcome: "failed",
+      detail: `컴파일러 설정이 완료되지 않았습니다: ${state.issues.join(" · ")}`,
+      state,
+    };
+  const payload = await client.getCompilerPayload({});
+  if (!payload.connectedMetrics.length)
+    return { outcome: "failed", detail: "연결된 지표가 없어 컴파일할 내용이 없습니다", state };
+  const messages = buildCompilerMessages(payload);
+  const failed = async (detail: string, snapshot?: AppSnapshot): Promise<CompilerGrowthResult> => ({
+    outcome: "failed",
+    detail,
+    snapshot,
+    state: await record(client, { trigger, outcome: "failed", detail }, state),
+  });
+  try {
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      const artifactJson = parseCompilerArtifact(
+        await requestChatCompletion(state.settings, messages, deps),
+      );
+      const output = await client.submitCompiledArtifact({ artifactJson });
+      const detail = artifactTitle(artifactJson);
+      if (output.accepted) {
+        return {
+          outcome: "accepted",
+          detail,
+          retried: output.retried,
+          snapshot: output.snapshot,
+          state: await record(client, { trigger, outcome: "accepted", detail }, state),
+        };
+      }
+      if (attempt < MAX_ATTEMPTS) {
+        messages.push(
+          { role: "assistant", content: artifactJson },
+          {
+            role: "user",
+            content: `The engine rejected that artifact: ${output.errors.join("; ")}. Return one corrected JSON object only.`,
+          },
+        );
+        continue;
+      }
+      const errors = output.errors.join(" · ");
+      return {
+        outcome: "rejected",
+        detail,
+        errors: output.errors,
+        snapshot: output.snapshot,
+        state: await record(
+          client,
+          { trigger, outcome: "rejected", detail: errors },
+          state,
+        ),
+      };
+    }
+  } catch (error) {
+    return failed(describeError(error));
+  }
+  return failed("컴파일을 마치지 못했습니다");
+}

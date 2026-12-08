@@ -170,10 +170,39 @@ export type CompilerMetricSummary = {
   displayName: string;
   domain: string;
   unit: string;
+  defaultAggregation: string;
+  dimensions: string[];
+  recommendedPrimitives: string[];
   sampleDays: number;
   latestValue: number;
   sevenDayAvg: number;
   zScore: number;
+};
+
+export type ArtifactSummary = {
+  id: string;
+  version: number;
+  status: string;
+  target: string;
+  title: string;
+  component: string;
+  metricKeys: string[];
+};
+
+export type CompilerSettings = {
+  mode: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  autoGrow: boolean;
+  updatedAt: string;
+};
+
+export type CompilerRun = {
+  trigger: string;
+  outcome: string;
+  detail: string;
+  createdAt: string;
 };
 
 export type NormalizedMetricSample = {
@@ -228,11 +257,23 @@ export type EmptyInput = Record<string, unknown>;
 
 export type CompilerPayload = {
   connectedMetrics: CompilerMetricSummary[];
-  activeArtifactSummaries: string[];
+  today: string;
+  evolutionStage: number;
+  activeArtifacts: ArtifactSummary[];
+  pendingArtifacts: ArtifactSummary[];
+  dismissedArtifacts: ArtifactSummary[];
   policyRules: string[];
   allowedPrimitives: string[];
   osWidgetPrimitives: string[];
   rawTelemetryIncluded: boolean;
+};
+
+export type CompilerState = {
+  settings: CompilerSettings;
+  ready: boolean;
+  issues: string[];
+  lastRun?: CompilerRun | null;
+  autoRunsToday: number;
 };
 
 export type IngestSamplesInput = {
@@ -242,6 +283,12 @@ export type IngestSamplesInput = {
 
 export type InitStoreInput = {
   dbPath: string;
+};
+
+export type RecordCompilerRunInput = {
+  trigger: string;
+  outcome: string;
+  detail: string;
 };
 
 export type RemoveUserPolicyInput = {
@@ -265,4 +312,12 @@ export type SubmitCompiledOutput = {
   retried: boolean;
   errors: string[];
   snapshot: AppSnapshot;
+};
+
+export type UpdateCompilerSettingsInput = {
+  mode: string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  autoGrow: boolean;
 };

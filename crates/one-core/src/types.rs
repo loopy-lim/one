@@ -273,11 +273,26 @@ pub struct TriggerEvaluation {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct ArtifactSummary {
+    pub id: String,
+    pub version: u32,
+    pub status: String,
+    pub target: String,
+    pub title: String,
+    pub component: String,
+    pub metric_keys: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct CompilerMetricSummary {
     pub metric_key: String,
     pub display_name: String,
     pub domain: String,
     pub unit: String,
+    pub default_aggregation: String,
+    pub dimensions: Vec<String>,
+    pub recommended_primitives: Vec<String>,
     pub sample_days: u32,
     pub latest_value: f64,
     pub seven_day_avg: f64,
@@ -288,7 +303,11 @@ pub struct CompilerMetricSummary {
 #[serde(rename_all = "camelCase")]
 pub struct CompilerPayload {
     pub connected_metrics: Vec<CompilerMetricSummary>,
-    pub active_artifact_summaries: Vec<String>,
+    pub today: String,
+    pub evolution_stage: u32,
+    pub active_artifacts: Vec<ArtifactSummary>,
+    pub pending_artifacts: Vec<ArtifactSummary>,
+    pub dismissed_artifacts: Vec<ArtifactSummary>,
     pub policy_rules: Vec<String>,
     pub allowed_primitives: Vec<String>,
     pub os_widget_primitives: Vec<String>,
@@ -317,6 +336,54 @@ pub struct AppSnapshot {
     pub last_triggers: Vec<TriggerEvaluation>,
     pub budget: NotificationBudgetStatus,
     pub evolution_stage: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CompilerSettings {
+    pub mode: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub auto_grow: bool,
+    pub updated_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CompilerRun {
+    pub trigger: String,
+    pub outcome: String,
+    pub detail: String,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CompilerState {
+    pub settings: CompilerSettings,
+    pub ready: bool,
+    pub issues: Vec<String>,
+    pub last_run: Option<CompilerRun>,
+    pub auto_runs_today: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateCompilerSettingsInput {
+    pub mode: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub model: String,
+    pub auto_grow: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordCompilerRunInput {
+    pub trigger: String,
+    pub outcome: String,
+    pub detail: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]

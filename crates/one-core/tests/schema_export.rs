@@ -20,7 +20,7 @@ fn export_schema_writes_the_full_contract_as_valid_json() {
     assert_eq!(schema["schemaVersion"], 1);
     assert_eq!(schema["fieldOrder"], "declaration");
     let commands = schema["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 14);
+    assert_eq!(commands.len(), 17);
 
     let init = command(&schema, "initStore");
     assert_eq!(init["inputType"], "InitStoreInput");

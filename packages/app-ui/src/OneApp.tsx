@@ -29,6 +29,7 @@ import { SignalModeProvider, useChartPalette, useSignalMode } from "./primitives
 import { Feed, Pinned, Widgets } from "./surfaces/Artifacts";
 import { GrowthLab } from "./surfaces/GrowthLab";
 import { useEngine, type Engine } from "./useEngine";
+import { useCompiler, type CompilerController } from "./useCompiler";
 
 export interface OneAppProps {
   client: OneEngineClient;
@@ -213,6 +214,7 @@ function SurfaceSection({
   title,
   snapshot,
   engine,
+  compiler,
   go,
   selected,
 }: {
@@ -220,6 +222,7 @@ function SurfaceSection({
   title: string;
   snapshot: AppSnapshot;
   engine: Engine;
+  compiler: CompilerController;
   go: (next: string, id?: string) => void;
   selected?: string;
 }) {
@@ -243,7 +246,7 @@ function SurfaceSection({
       ) : tabKey === "widgets" ? (
         <Widgets snapshot={snapshot} openPinned={(id) => go("pinned", id)} />
       ) : (
-        <GrowthLab snapshot={snapshot} engine={engine} />
+        <GrowthLab snapshot={snapshot} engine={engine} compiler={compiler} />
       )}
     </View>
   );
@@ -251,6 +254,7 @@ function SurfaceSection({
 
 function Workspace({ client, hostLabel, platformKind, defaultDbPath }: OneAppProps) {
   const engine = useEngine(client, defaultDbPath ?? "");
+  const compiler = useCompiler(engine);
   const { snapshot, error } = engine;
   const { colorScheme, toggleColorScheme } = useUnikitTheme();
   const resolvedScheme: UnikitColorScheme = colorScheme === "dark" ? "dark" : "light";
@@ -349,6 +353,7 @@ function Workspace({ client, hostLabel, platformKind, defaultDbPath }: OneAppPro
                     title={title}
                     snapshot={snapshot}
                     engine={engine}
+                    compiler={compiler}
                     go={go}
                     selected={selected}
                   />

@@ -6,8 +6,8 @@
 // DO NOT EDIT — changes will be overwritten and fail codegen --check.
 // ────────────────────────────────────────────────────────────
 
-import type { AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, ConnectSourceInput, DisconnectSourceInput, DismissArtifactInput, EmptyInput, IngestSamplesInput, InitStoreInput, RemoveUserPolicyInput, ReorderPinnedInput, SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput } from './types.js';
-import { createGeneratedFields1, createGeneratedFields2, invokeGenerated } from '@unikit-bridge/rustra/types';
+import type { AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, CompilerState, ConnectSourceInput, DisconnectSourceInput, DismissArtifactInput, EmptyInput, IngestSamplesInput, InitStoreInput, RecordCompilerRunInput, RemoveUserPolicyInput, ReorderPinnedInput, SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput, UpdateCompilerSettingsInput } from './types.js';
+import { createGeneratedFields1, createGeneratedFields2, invokeGenerated, invokeGeneratedFields3 } from '@unikit-bridge/rustra/types';
 import type { InvokeOptions as CoreInvokeOptions } from '@unikit-bridge/rustra/types';
 
 /**
@@ -50,6 +50,11 @@ export function getCompilerPayload(input: EmptyInput, options?: InvokeOptions): 
 }
 getCompilerPayload.commandId = 'getCompilerPayload';
 
+export function getCompilerState(input: EmptyInput, options?: InvokeOptions): Promise<CompilerState> {
+  return invokeGenerated<CompilerState>(15, 'getCompilerState', input, options);
+}
+getCompilerState.commandId = 'getCompilerState';
+
 export function getSnapshot(input: EmptyInput, options?: InvokeOptions): Promise<AppSnapshot> {
   return invokeGenerated<AppSnapshot>(2, 'getSnapshot', input, options);
 }
@@ -61,6 +66,11 @@ export function ingestSamples(input: IngestSamplesInput, options?: InvokeOptions
 ingestSamples.commandId = 'ingestSamples';
 
 export const initStore = createGeneratedFields1<InitStoreInput, AppSnapshot>(1, 'initStore', "dbPath", 'initStore');
+
+export function recordCompilerRun(input: RecordCompilerRunInput, options?: InvokeOptions): Promise<CompilerState> {
+  return invokeGeneratedFields3<CompilerState>(17, 'recordCompilerRun', input, input["trigger"], input["outcome"], input["detail"], options);
+}
+recordCompilerRun.commandId = 'recordCompilerRun';
 
 export const removeUserPolicy = createGeneratedFields1<RemoveUserPolicyInput, AppSnapshot>(12, 'removeUserPolicy', "policyId", 'removeUserPolicy');
 
@@ -74,3 +84,8 @@ export const rollbackArtifact = createGeneratedFields1<ArtifactIdInput, AppSnaps
 export const simulateGrowthEvent = createGeneratedFields1<SimulateGrowthEventInput, AppSnapshot>(6, 'simulateGrowthEvent', "eventKind", 'simulateGrowthEvent');
 
 export const submitCompiledArtifact = createGeneratedFields1<SubmitCompiledInput, SubmitCompiledOutput>(14, 'submitCompiledArtifact', "artifactJson", 'submitCompiledArtifact');
+
+export function updateCompilerSettings(input: UpdateCompilerSettingsInput, options?: InvokeOptions): Promise<CompilerState> {
+  return invokeGenerated<CompilerState>(16, 'updateCompilerSettings', input, options);
+}
+updateCompilerSettings.commandId = 'updateCompilerSettings';

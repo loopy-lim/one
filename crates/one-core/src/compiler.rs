@@ -5,17 +5,18 @@ use serde::Deserialize;
 use unikit_bridge::Result;
 
 use crate::domain::{OS_WIDGET_PRIMITIVES, Primitive, Status, SurfaceTarget, TriggerKind};
-use crate::engine::Engine;
+use crate::engine::{Engine, metric_keys_of};
 use crate::hash::stable_id;
 use crate::runtime::daily_points;
 use crate::stats::{Aggregation, mean, round2, z_score};
 use crate::types::{
-    A2UINode, AlertConditionSpec, CompilerMetricSummary, CompilerPayload, GrowthArtifact,
-    HydratedQueryResult, MetricQuerySpec, SubmitCompiledOutput,
+    A2UINode, AlertConditionSpec, ArtifactSummary, CompilerMetricSummary, CompilerPayload,
+    GrowthArtifact, HydratedQueryResult, MetricQuerySpec, SubmitCompiledOutput,
 };
 
 const BINDING_PREFIX: &str = "$queries.";
 pub(crate) const MAX_RANGE_DAYS: u32 = 365;
+const DISMISSED_LIMIT: usize = 10;
 
 type Bindings = BTreeMap<String, String>;
 
@@ -142,8 +143,9 @@ pub(crate) fn validate_artifact(engine: &Engine, artifact: &GrowthArtifact) -> R
     }
     match Status::parse(&artifact.status) {
         Some(Status::Proposed) => {}
+        Some(Status::PatchPending) => validate_patch(engine, artifact, &mut errors)?,
         Some(status) => errors.push(format!(
-            "compiled artifacts must enter as 'proposed', got '{}'",
+            "compiled artifacts must enter as 'proposed' or 'patch_pending', got '{}'",
             status.as_str()
         )),
         None => errors.push(format!("unknown status '{}'", artifact.status)),
@@ -226,6 +228,41 @@ pub(crate) fn validate_artifact(engine: &Engine, artifact: &GrowthArtifact) -> R
     Ok(errors)
 }
 
+fn validate_patch(engine: &Engine, patch: &GrowthArtifact, errors: &mut Vec<String>) -> Result<()> {
+    let Some(parent_id) = patch
+        .parent_artifact_id
+        .as_deref()
+        .filter(|id| !id.is_empty())
+    else {
+        errors.push(
+            "patch_pending artifacts need parentArtifactId pointing at the active artifact they replace"
+                .to_string(),
+        );
+        return Ok(());
+    };
+    let Some(parent) = engine.store.artifact(parent_id)? else {
+        errors.push(format!("parentArtifactId '{parent_id}' does not exist"));
+        return Ok(());
+    };
+    if parent.status != Status::Active.as_str() {
+        errors.push(format!(
+            "parent artifact '{parent_id}' is not active (status '{}')",
+            parent.status
+        ));
+    }
+    let rival = engine.store.artifacts()?.iter().any(|other| {
+        other.id != patch.id
+            && other.status == Status::PatchPending.as_str()
+            && other.parent_artifact_id.as_deref() == Some(parent_id)
+    });
+    if rival {
+        errors.push(format!(
+            "parent artifact '{parent_id}' already has a pending patch"
+        ));
+    }
+    Ok(())
+}
+
 fn is_rollback_ancestor(engine: &Engine, target_id: &str) -> Result<bool> {
     let artifacts = engine.store.artifacts()?;
     let parents: BTreeMap<&str, Option<&str>> = artifacts
@@ -291,6 +328,30 @@ fn hydrated_fields() -> BTreeSet<String> {
         .collect()
 }
 
+fn inherit_patch_version(engine: &Engine, artifact: &mut GrowthArtifact) {
+    if artifact.status != Status::PatchPending.as_str() {
+        return;
+    }
+    let Some(parent_id) = artifact.parent_artifact_id.as_deref() else {
+        return;
+    };
+    if let Ok(Some(parent)) = engine.store.artifact(parent_id) {
+        artifact.version = parent.version + 1;
+    }
+}
+
+fn summary(artifact: &GrowthArtifact) -> ArtifactSummary {
+    ArtifactSummary {
+        id: artifact.id.clone(),
+        version: artifact.version,
+        status: artifact.status.clone(),
+        target: artifact.target.clone(),
+        title: artifact.title.clone(),
+        component: artifact.view.component.clone(),
+        metric_keys: metric_keys_of(artifact),
+    }
+}
+
 pub(crate) fn payload(engine: &Engine) -> Result<CompilerPayload> {
     let mut connected_metrics = Vec::new();
     for metric in engine
@@ -325,32 +386,35 @@ pub(crate) fn payload(engine: &Engine) -> Result<CompilerPayload> {
             display_name: metric.display_name,
             domain: metric.domain,
             unit: metric.unit,
+            default_aggregation: metric.default_aggregation,
+            dimensions: metric.dimensions,
+            recommended_primitives: metric.recommended_primitives,
             sample_days,
             latest_value: round2(latest_value),
             seven_day_avg: round2(mean(&week_values).unwrap_or(0.0)),
             z_score: round2(z_score(latest_value, &baseline_values).unwrap_or(0.0)),
         });
     }
-    let active_artifact_summaries = engine
-        .store
-        .artifacts()?
+    let artifacts = engine.store.artifacts()?;
+    let active_artifacts = artifacts
         .iter()
         .filter(|artifact| artifact.status == Status::Active.as_str())
-        .map(|artifact| {
-            format!(
-                "{} · {} · v{} · {}",
-                artifact.view.component,
-                artifact.title,
-                artifact.version,
-                artifact
-                    .queries
-                    .iter()
-                    .map(|query| query.metric_key.as_str())
-                    .collect::<Vec<_>>()
-                    .join("+")
+        .map(summary)
+        .collect();
+    let pending_artifacts = artifacts
+        .iter()
+        .filter(|artifact| {
+            matches!(
+                Status::parse(&artifact.status),
+                Some(Status::Proposed | Status::PatchPending)
             )
         })
+        .map(summary)
         .collect();
+    let dismissed_artifacts = engine
+        .store
+        .recent_artifacts_with_status(Status::Archived.as_str(), DISMISSED_LIMIT)?;
+    let dismissed_artifacts = dismissed_artifacts.iter().map(summary).collect();
     let policy_rules = engine
         .store
         .policies()?
@@ -359,7 +423,11 @@ pub(crate) fn payload(engine: &Engine) -> Result<CompilerPayload> {
         .collect();
     Ok(CompilerPayload {
         connected_metrics,
-        active_artifact_summaries,
+        today: engine.today().to_string(),
+        evolution_stage: engine.evolution_stage()?,
+        active_artifacts,
+        pending_artifacts,
+        dismissed_artifacts,
         policy_rules,
         allowed_primitives: Primitive::ALL
             .iter()
@@ -385,6 +453,8 @@ impl Engine {
         let validated = match parse_artifact(artifact_json, self.today()) {
             Err(error) => Err(vec![error]),
             Ok(artifact) => {
+                let mut artifact = artifact;
+                inherit_patch_version(self, &mut artifact);
                 let errors = validate_artifact(self, &artifact)?;
                 if errors.is_empty() {
                     Ok(artifact)

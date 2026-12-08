@@ -14,7 +14,9 @@ import { Text, View } from "@unikit-bridge/ui/primitives";
 import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
 import { useChartPalette } from "../primitives/palette";
 import type { Engine } from "../useEngine";
+import type { CompilerController } from "../useCompiler";
 import { compileExample } from "./compileExample";
+import { CompilerSettingsCard } from "./CompilerSettings";
 
 const sources = [
   ["github", "GitHub", "클라우드 API"],
@@ -28,7 +30,15 @@ const events = [
   ["4", "월간 회고 뷰 합성", "compile_monthly_report"],
 ] as const;
 
-export function GrowthLab({ snapshot, engine }: { snapshot: AppSnapshot; engine: Engine }) {
+export function GrowthLab({
+  snapshot,
+  engine,
+  compiler,
+}: {
+  snapshot: AppSnapshot;
+  engine: Engine;
+  compiler: CompilerController;
+}) {
   const { client, busy, mutate } = engine;
   const palette = useChartPalette();
   const [loaded, setLoaded] = useState<{ at: AppSnapshot; payload: CompilerPayload }>();
@@ -141,6 +151,7 @@ export function GrowthLab({ snapshot, engine }: { snapshot: AppSnapshot; engine:
           ))}
         </CardContent>
       </Card>
+      <CompilerSettingsCard compiler={compiler} />
       <Card className="border-border bg-card py-5">
         <CardHeader>
           <CardTitle className="text-base">컴파일러에 전달되는 정보</CardTitle>

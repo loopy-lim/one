@@ -1,4 +1,5 @@
 mod compiler;
+mod compiler_settings;
 mod domain;
 pub mod engine;
 mod hash;
@@ -19,10 +20,11 @@ use unikit_bridge::prelude::*;
 pub use crate::domain::{COMMITS, PRS, SLEEP, STEPS};
 use crate::engine::Engine;
 use crate::types::{
-    AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, ConnectSourceInput,
-    DisconnectSourceInput, DismissArtifactInput, EmptyInput, IngestSamplesInput, InitStoreInput,
-    RemoveUserPolicyInput, ReorderPinnedInput, SimulateGrowthEventInput, SubmitCompiledInput,
-    SubmitCompiledOutput,
+    AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, CompilerState,
+    ConnectSourceInput, DisconnectSourceInput, DismissArtifactInput, EmptyInput,
+    IngestSamplesInput, InitStoreInput, RecordCompilerRunInput, RemoveUserPolicyInput,
+    ReorderPinnedInput, SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput,
+    UpdateCompilerSettingsInput,
 };
 
 enum EngineSlot {
@@ -158,6 +160,21 @@ pub fn submit_compiled_artifact(input: SubmitCompiledInput) -> Result<SubmitComp
     with_engine(|engine| engine.submit_compiled_artifact(&input.artifact_json))
 }
 
+#[command]
+pub fn get_compiler_state(_: EmptyInput) -> Result<CompilerState> {
+    with_engine(|engine| engine.compiler_state())
+}
+
+#[command]
+pub fn update_compiler_settings(input: UpdateCompilerSettingsInput) -> Result<CompilerState> {
+    with_engine(|engine| engine.update_compiler_settings(&input))
+}
+
+#[command]
+pub fn record_compiler_run(input: RecordCompilerRunInput) -> Result<CompilerState> {
+    with_engine(|engine| engine.record_compiler_run(&input))
+}
+
 static PACKAGE: OnceLock<Package> = OnceLock::new();
 
 pub fn one_package() -> Package {
@@ -178,7 +195,10 @@ pub fn one_package() -> Package {
                 apply_user_policy,
                 remove_user_policy,
                 get_compiler_payload,
-                submit_compiled_artifact
+                submit_compiled_artifact,
+                get_compiler_state,
+                update_compiler_settings,
+                record_compiler_run
             )
             .build();
             package.register_ffi_with_default(FfiFormat::Json);

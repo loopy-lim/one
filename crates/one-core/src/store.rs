@@ -7,7 +7,10 @@ use unikit_bridge::{Result, UnikitError};
 
 use crate::domain::{TriggerKind, catalog_seed};
 use crate::stats::parse_day;
-use crate::types::{GrowthArtifact, MetricCatalogItem, NormalizedMetricSample, UserPolicyRule};
+use crate::types::{
+    CompilerRun, CompilerSettings, GrowthArtifact, MetricCatalogItem, NormalizedMetricSample,
+    UserPolicyRule,
+};
 
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS metric_catalog (
@@ -70,6 +73,24 @@ CREATE TABLE IF NOT EXISTS alert_events (
     value REAL NOT NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS compiler_settings (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    mode TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    api_key TEXT NOT NULL,
+    model TEXT NOT NULL,
+    auto_grow INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS compiler_runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    trigger_kind TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    detail TEXT NOT NULL,
+    day TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS compiler_runs_trigger_day ON compiler_runs(trigger_kind, day);
 ";
 
 pub(crate) struct SampleRow {
@@ -439,6 +460,27 @@ impl Store {
         Ok(rows)
     }
 
+    pub(crate) fn recent_artifacts_with_status(
+        &self,
+        status: &str,
+        limit: usize,
+    ) -> Result<Vec<GrowthArtifact>> {
+        let mut statement = self
+            .conn
+            .prepare(&format!(
+                "SELECT id, version, status, target, slot_order, title, rationale, queries, view,
+                        alerts, auto_add_policy, parent_artifact_id, created_at, confirmed_at
+                 FROM growth_artifacts WHERE status = ?1 ORDER BY rowid DESC LIMIT {limit}"
+            ))
+            .map_err(sql)?;
+        let rows = statement
+            .query_map(params![status], artifact_from_row)
+            .map_err(sql)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(sql)?;
+        Ok(rows)
+    }
+
     pub(crate) fn count_created_since(
         &self,
         trigger_kinds: &[TriggerKind],
@@ -610,6 +652,78 @@ impl Store {
             .flatten()
             .and_then(|day| NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok()))
     }
+
+    pub(crate) fn compiler_settings(&self) -> Result<Option<CompilerSettings>> {
+        self.conn
+            .query_row(
+                "SELECT mode, base_url, api_key, model, auto_grow, updated_at
+                 FROM compiler_settings WHERE id = 1",
+                [],
+                compiler_settings_from_row,
+            )
+            .optional()
+            .map_err(sql)
+    }
+
+    pub(crate) fn save_compiler_settings(&self, settings: &CompilerSettings) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO compiler_settings (
+                    id, mode, base_url, api_key, model, auto_grow, updated_at
+                 ) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    settings.mode,
+                    settings.base_url,
+                    settings.api_key,
+                    settings.model,
+                    settings.auto_grow,
+                    settings.updated_at,
+                ],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    pub(crate) fn add_compiler_run(&self, run: &CompilerRun, day: NaiveDate) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT INTO compiler_runs (trigger_kind, outcome, detail, day, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![
+                    run.trigger,
+                    run.outcome,
+                    run.detail,
+                    day.to_string(),
+                    run.created_at
+                ],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    pub(crate) fn last_compiler_run(&self) -> Result<Option<CompilerRun>> {
+        self.conn
+            .query_row(
+                "SELECT trigger_kind, outcome, detail, created_at
+                 FROM compiler_runs ORDER BY id DESC LIMIT 1",
+                [],
+                compiler_run_from_row,
+            )
+            .optional()
+            .map_err(sql)
+    }
+
+    pub(crate) fn count_compiler_runs(&self, trigger: &str, day: NaiveDate) -> Result<u32> {
+        let count: u32 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM compiler_runs WHERE trigger_kind = ?1 AND day = ?2",
+                params![trigger, day.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        Ok(count)
+    }
 }
 
 fn placeholders(count: usize) -> String {
@@ -708,6 +822,26 @@ fn policy_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<UserPolicyRule> 
         parameters: decode_json(&row.get::<_, String>(4)?)?,
         created_at: row.get(5)?,
         expires_at: row.get(6)?,
+    })
+}
+
+fn compiler_settings_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompilerSettings> {
+    Ok(CompilerSettings {
+        mode: row.get(0)?,
+        base_url: row.get(1)?,
+        api_key: row.get(2)?,
+        model: row.get(3)?,
+        auto_grow: row.get::<_, i64>(4)? != 0,
+        updated_at: row.get(5)?,
+    })
+}
+
+fn compiler_run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CompilerRun> {
+    Ok(CompilerRun {
+        trigger: row.get(0)?,
+        outcome: row.get(1)?,
+        detail: row.get(2)?,
+        created_at: row.get(3)?,
     })
 }
 

@@ -3850,12 +3850,16 @@
         "title": "CompilerPayload",
         "type": "object",
         "required": [
-          "activeArtifactSummaries",
+          "activeArtifacts",
           "allowedPrimitives",
           "connectedMetrics",
+          "dismissedArtifacts",
+          "evolutionStage",
           "osWidgetPrimitives",
+          "pendingArtifacts",
           "policyRules",
-          "rawTelemetryIncluded"
+          "rawTelemetryIncluded",
+          "today"
         ],
         "properties": {
           "connectedMetrics": {
@@ -3864,10 +3868,30 @@
               "$ref": "#/definitions/CompilerMetricSummary"
             }
           },
-          "activeArtifactSummaries": {
+          "today": {
+            "type": "string"
+          },
+          "evolutionStage": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0.0
+          },
+          "activeArtifacts": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/definitions/ArtifactSummary"
+            }
+          },
+          "pendingArtifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ArtifactSummary"
+            }
+          },
+          "dismissedArtifacts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/definitions/ArtifactSummary"
             }
           },
           "policyRules": {
@@ -3898,10 +3922,13 @@
         "CompilerMetricSummary": {
           "type": "object",
           "required": [
+            "defaultAggregation",
+            "dimensions",
             "displayName",
             "domain",
             "latestValue",
             "metricKey",
+            "recommendedPrimitives",
             "sampleDays",
             "sevenDayAvg",
             "unit",
@@ -3920,6 +3947,21 @@
             "unit": {
               "type": "string"
             },
+            "defaultAggregation": {
+              "type": "string"
+            },
+            "dimensions": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "recommendedPrimitives": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
             "sampleDays": {
               "type": "integer",
               "format": "uint32",
@@ -3936,6 +3978,152 @@
             "zScore": {
               "type": "number",
               "format": "double"
+            }
+          }
+        },
+        "ArtifactSummary": {
+          "type": "object",
+          "required": [
+            "component",
+            "id",
+            "metricKeys",
+            "status",
+            "target",
+            "title",
+            "version"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "version": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0.0
+            },
+            "status": {
+              "type": "string"
+            },
+            "target": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "component": {
+              "type": "string"
+            },
+            "metricKeys": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "getCompilerState",
+      "commandId": 15,
+      "inputType": "EmptyInput",
+      "outputType": "CompilerState",
+      "inputSchema": {
+        "title": "EmptyInput",
+        "type": "object"
+      },
+      "outputSchema": {
+        "title": "CompilerState",
+        "type": "object",
+        "required": [
+          "autoRunsToday",
+          "issues",
+          "ready",
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "$ref": "#/definitions/CompilerSettings"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/CompilerRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "autoRunsToday": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0.0
+          }
+        }
+      },
+      "execution": "sync",
+      "definitions": {
+        "CompilerSettings": {
+          "type": "object",
+          "required": [
+            "apiKey",
+            "autoGrow",
+            "baseUrl",
+            "mode",
+            "model",
+            "updatedAt"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string"
+            },
+            "baseUrl": {
+              "type": "string"
+            },
+            "apiKey": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "autoGrow": {
+              "type": "boolean"
+            },
+            "updatedAt": {
+              "type": "string"
+            }
+          }
+        },
+        "CompilerRun": {
+          "type": "object",
+          "required": [
+            "createdAt",
+            "detail",
+            "outcome",
+            "trigger"
+          ],
+          "properties": {
+            "trigger": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string"
             }
           }
         }
@@ -6252,6 +6440,128 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "recordCompilerRun",
+      "commandId": 17,
+      "inputType": "RecordCompilerRunInput",
+      "outputType": "CompilerState",
+      "inputSchema": {
+        "title": "RecordCompilerRunInput",
+        "type": "object",
+        "required": [
+          "detail",
+          "outcome",
+          "trigger"
+        ],
+        "properties": {
+          "trigger": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          }
+        }
+      },
+      "outputSchema": {
+        "title": "CompilerState",
+        "type": "object",
+        "required": [
+          "autoRunsToday",
+          "issues",
+          "ready",
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "$ref": "#/definitions/CompilerSettings"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/CompilerRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "autoRunsToday": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0.0
+          }
+        }
+      },
+      "execution": "sync",
+      "definitions": {
+        "CompilerSettings": {
+          "type": "object",
+          "required": [
+            "apiKey",
+            "autoGrow",
+            "baseUrl",
+            "mode",
+            "model",
+            "updatedAt"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string"
+            },
+            "baseUrl": {
+              "type": "string"
+            },
+            "apiKey": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "autoGrow": {
+              "type": "boolean"
+            },
+            "updatedAt": {
+              "type": "string"
+            }
+          }
+        },
+        "CompilerRun": {
+          "type": "object",
+          "required": [
+            "createdAt",
+            "detail",
+            "outcome",
+            "trigger"
+          ],
+          "properties": {
+            "trigger": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string"
             }
           }
         }
@@ -10081,6 +10391,136 @@
               "type": "integer",
               "format": "uint32",
               "minimum": 0.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "updateCompilerSettings",
+      "commandId": 16,
+      "inputType": "UpdateCompilerSettingsInput",
+      "outputType": "CompilerState",
+      "inputSchema": {
+        "title": "UpdateCompilerSettingsInput",
+        "type": "object",
+        "required": [
+          "apiKey",
+          "autoGrow",
+          "baseUrl",
+          "mode",
+          "model"
+        ],
+        "properties": {
+          "mode": {
+            "type": "string"
+          },
+          "baseUrl": {
+            "type": "string"
+          },
+          "apiKey": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "autoGrow": {
+            "type": "boolean"
+          }
+        }
+      },
+      "outputSchema": {
+        "title": "CompilerState",
+        "type": "object",
+        "required": [
+          "autoRunsToday",
+          "issues",
+          "ready",
+          "settings"
+        ],
+        "properties": {
+          "settings": {
+            "$ref": "#/definitions/CompilerSettings"
+          },
+          "ready": {
+            "type": "boolean"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "lastRun": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/CompilerRun"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "autoRunsToday": {
+            "type": "integer",
+            "format": "uint32",
+            "minimum": 0.0
+          }
+        }
+      },
+      "execution": "sync",
+      "definitions": {
+        "CompilerSettings": {
+          "type": "object",
+          "required": [
+            "apiKey",
+            "autoGrow",
+            "baseUrl",
+            "mode",
+            "model",
+            "updatedAt"
+          ],
+          "properties": {
+            "mode": {
+              "type": "string"
+            },
+            "baseUrl": {
+              "type": "string"
+            },
+            "apiKey": {
+              "type": "string"
+            },
+            "model": {
+              "type": "string"
+            },
+            "autoGrow": {
+              "type": "boolean"
+            },
+            "updatedAt": {
+              "type": "string"
+            }
+          }
+        },
+        "CompilerRun": {
+          "type": "object",
+          "required": [
+            "createdAt",
+            "detail",
+            "outcome",
+            "trigger"
+          ],
+          "properties": {
+            "trigger": {
+              "type": "string"
+            },
+            "outcome": {
+              "type": "string"
+            },
+            "detail": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string"
             }
           }
         }

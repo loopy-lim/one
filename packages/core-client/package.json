@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./contract": "./src/contract.ts",
+    "./compiler": "./src/compiler.ts",
     "./tauri": "./src/tauri.ts",
     "./react-native": "./src/react-native.ts",
     "./bun": "./src/bun.ts"

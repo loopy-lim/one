@@ -178,11 +178,24 @@ export interface TriggerEvaluation {
   proposedArtifactIds: string[];
 }
 
+export interface ArtifactSummary {
+  id: string;
+  version: number;
+  status: string;
+  target: string;
+  title: string;
+  component: string;
+  metricKeys: string[];
+}
+
 export interface CompilerMetricSummary {
   metricKey: string;
   displayName: string;
   domain: string;
   unit: string;
+  defaultAggregation: string;
+  dimensions: string[];
+  recommendedPrimitives: string[];
   sampleDays: number;
   latestValue: number;
   sevenDayAvg: number;
@@ -191,11 +204,57 @@ export interface CompilerMetricSummary {
 
 export interface CompilerPayload {
   connectedMetrics: CompilerMetricSummary[];
-  activeArtifactSummaries: string[];
+  today: string;
+  evolutionStage: number;
+  activeArtifacts: ArtifactSummary[];
+  pendingArtifacts: ArtifactSummary[];
+  dismissedArtifacts: ArtifactSummary[];
   policyRules: string[];
   allowedPrimitives: string[];
   osWidgetPrimitives: string[];
   rawTelemetryIncluded: boolean;
+}
+
+export type CompilerMode = "local" | "byok";
+export type CompilerRunTrigger = "auto" | "manual";
+export type CompilerRunOutcome = "accepted" | "rejected" | "failed";
+
+export interface CompilerSettings {
+  mode: CompilerMode | string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  autoGrow: boolean;
+  updatedAt: string;
+}
+
+export interface CompilerRun {
+  trigger: CompilerRunTrigger | string;
+  outcome: CompilerRunOutcome | string;
+  detail: string;
+  createdAt: string;
+}
+
+export interface CompilerState {
+  settings: CompilerSettings;
+  ready: boolean;
+  issues: string[];
+  lastRun?: CompilerRun | null;
+  autoRunsToday: number;
+}
+
+export interface UpdateCompilerSettingsInput {
+  mode: CompilerMode | string;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  autoGrow: boolean;
+}
+
+export interface RecordCompilerRunInput {
+  trigger: CompilerRunTrigger | string;
+  outcome: CompilerRunOutcome | string;
+  detail: string;
 }
 
 export interface NotificationBudgetStatus {
@@ -252,4 +311,7 @@ export interface OneEngineClient {
   removeUserPolicy(input: { policyId: string }): Promise<AppSnapshot>;
   getCompilerPayload(input: Record<string, never>): Promise<CompilerPayload>;
   submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
+  getCompilerState(input: Record<string, never>): Promise<CompilerState>;
+  updateCompilerSettings(input: UpdateCompilerSettingsInput): Promise<CompilerState>;
+  recordCompilerRun(input: RecordCompilerRunInput): Promise<CompilerState>;
 }

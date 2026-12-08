@@ -33,6 +33,13 @@ const handlers: Record<string, (input: unknown) => Promise<unknown>> = {
     client.submitCompiledArtifact(
       input as Parameters<OneEngineClient["submitCompiledArtifact"]>[0],
     ),
+  getCompilerState: (input) => client.getCompilerState(input as Record<string, never>),
+  updateCompilerSettings: (input) =>
+    client.updateCompilerSettings(
+      input as Parameters<OneEngineClient["updateCompilerSettings"]>[0],
+    ),
+  recordCompilerRun: (input) =>
+    client.recordCompilerRun(input as Parameters<OneEngineClient["recordCompilerRun"]>[0]),
 };
 
 if (dbPath) {
