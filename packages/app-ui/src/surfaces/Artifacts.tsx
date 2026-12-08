@@ -138,9 +138,7 @@ function ArtifactCard({
     );
   }
   const cardTone = feed
-    ? anomaly
-      ? "gap-4 border-dashed border-muted-foreground border-l-2 border-l-destructive bg-card py-5"
-      : "gap-4 border-dashed border-muted-foreground bg-card py-5"
+    ? "gap-4 border-dashed border-muted-foreground bg-card py-5"
     : selected
       ? "gap-4 border-primary bg-card py-5"
       : "gap-4 border-border bg-card py-5";

@@ -5,7 +5,7 @@ import type { VisualProps } from "./metric";
 export function ActionAlertBanner({ query, onApplyPolicy }: VisualProps) {
   return (
     <View className="gap-3">
-      <Alert className="border-border border-l-2 border-l-destructive bg-card">
+      <Alert variant="destructive" className="border-border bg-card">
         <AlertTitle>평소 범위를 벗어난 기록</AlertTitle>
         <AlertDescription>{query.summary}</AlertDescription>
       </Alert>

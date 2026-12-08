@@ -306,7 +306,7 @@ function Workspace({ client, hostLabel, platformKind, defaultDbPath }: OneAppPro
             <Text className="text-xs text-muted-foreground">{hostLabel}</Text>
           </View>
           {error && (
-            <Alert className="border-border border-l-2 border-l-destructive bg-card">
+            <Alert variant="destructive" className="border-border bg-card">
               <AlertTitle>요청을 완료하지 못했습니다</AlertTitle>
               <AlertDescription>{error}</AlertDescription>
               {!snapshot && (

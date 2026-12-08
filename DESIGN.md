@@ -15,7 +15,7 @@
      - **`cobalt` (기본값 · 코발트 포인트)**: `@unikit-bridge/ui`의 `--chart-1` 토큰(Light `221 70% 42%`, Dark `217 82% 66%`)을 단일 시그널 색으로 사용한다.
      - **`monochrome` (순수 흑백)**: `@unikit-bridge/ui`의 `--primary` 토큰(Light `240 5.9% 10%`, Dark `0 0% 98%`)을 시그널 색으로 사용한다.
    - **금지 사항**: 무지개 다색 팔레트(`--chart-2`~`--chart-5` 혼용), 카드 그림자 과장, 하드코딩 색상 리터럴(`hsl(...)`, `#hex`), 플랫폼별 분기 파일(`.web.tsx`/`.native.tsx`).
-   - **예외 색상**: 이상 징후(`ActionAlertBanner`)와 오류 상태에만 `--destructive`를 좌측 2px 보더(`border-l-2 border-destructive`)와 경계 강조로 제한 사용한다.
+   - **예외 색상**: 이상 징후(`ActionAlertBanner`)와 오류 상태에만 `--destructive` 배지 및 `Alert variant="destructive"`(아이콘·제목 강조)로 제한 사용한다. 둥근 카드에 한쪽 변만 다른 색·두께(`border-l-2`)를 주지 않는다.
 
 3. **기술적 투명성 유지**
    - 자연스러운 한국어 요약을 기본 문구로 쓰되, `Stage 1–4`, 아티팩트 버전(`v1`, `v2`), A2UI 프리미티브 이름, `Z-score`, `Pearson r`, `rawTelemetryIncluded` 등 엔진 메타데이터를 숨기지 않고 정돈된 서브 배지·캡션으로 함께 표시한다.
@@ -30,7 +30,7 @@
 | `PeriodComparisonBar` | 기존 항목은 무채색(`--muted-foreground`), 자동 추가(`isNew`) 항목만 단일 시그널 색 + `NEW` 배지로 대비 |
 | `ActivityHeatmap` | 다색 금지 — 활성 시그널 색(Cobalt 또는 Zinc)의 단일 색상 5단계 명도 스케일만 사용 (`0`은 `--muted`) |
 | `CorrelationScatter` | `--border` 보조선 + 단일 시그널 산점 + `Pearson r` 배지 및 X/Y 범위 캡션 |
-| `ActionAlertBanner` | `border-l-2 border-destructive` 강조 카드 + `Z-score` 배지 + 1-tap 정책 조정 버튼 |
+| `ActionAlertBanner` | `Alert variant="destructive"` 균일 테두리 카드 + `Z-score` 배지 + 1-tap 정책 조정 버튼 |
 
 ## 3. 정보 구조 & 반응형 레이아웃
 
