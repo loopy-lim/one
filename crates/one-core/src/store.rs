@@ -103,6 +103,10 @@ CREATE TABLE IF NOT EXISTS source_settings (
     last_sync_at TEXT,
     last_sync_detail TEXT
 );
+CREATE TABLE IF NOT EXISTS ui_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 ";
 
 pub(crate) struct SampleRow {
@@ -791,6 +795,27 @@ impl Store {
             )
             .map_err(sql)?;
         Ok(count)
+    }
+
+    pub(crate) fn ui_setting(&self, key: &str) -> Result<Option<String>> {
+        self.conn
+            .query_row(
+                "SELECT value FROM ui_settings WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(sql)
+    }
+
+    pub(crate) fn save_ui_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO ui_settings (key, value) VALUES (?1, ?2)",
+                params![key, value],
+            )
+            .map_err(sql)?;
+        Ok(())
     }
 }
 

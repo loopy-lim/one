@@ -18,7 +18,7 @@ fn json_snapshot(
     json(package, name, input)
 }
 
-const COMMANDS: [&str; 19] = [
+const COMMANDS: [&str; 20] = [
     "applyUserPolicy",
     "confirmArtifact",
     "connectSource",
@@ -34,6 +34,7 @@ const COMMANDS: [&str; 19] = [
     "removeUserPolicy",
     "reorderPinned",
     "rollbackArtifact",
+    "setSignalMode",
     "simulateGrowthEvent",
     "submitCompiledArtifact",
     "updateCompilerSettings",
@@ -59,6 +60,18 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
     assert_eq!(snapshot.db_path, ":memory:");
     assert!(snapshot.auto_feed.is_empty());
     assert_eq!(snapshot.sources.len(), 4);
+    assert_eq!(snapshot.signal_mode, "cobalt");
+
+    let snapshot = json_snapshot(
+        &package,
+        "setSignalMode",
+        serde_json::json!({ "mode": "monochrome" }),
+    );
+    assert_eq!(snapshot.signal_mode, "monochrome");
+    let error = package
+        .invoke_json("setSignalMode", serde_json::json!({ "mode": "neon" }))
+        .unwrap_err();
+    assert_eq!(error.code(), "command.invalid_args");
 
     let snapshot = json_snapshot(
         &package,
@@ -66,6 +79,7 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
         serde_json::json!({ "source": "github", "seedDays": 7 }),
     );
     assert_eq!(snapshot.auto_feed.len(), 3);
+    assert_eq!(snapshot.signal_mode, "monochrome");
     let bar = snapshot
         .auto_feed
         .iter()

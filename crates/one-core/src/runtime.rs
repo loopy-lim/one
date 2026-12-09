@@ -469,6 +469,7 @@ impl Engine {
             budget: self.budget()?,
             evolution_stage: self.evolution_stage()?,
             source_settings: self.all_source_settings()?,
+            signal_mode: self.signal_mode()?,
         })
     }
 
@@ -677,7 +678,8 @@ pub(crate) fn monthly_report(engine: &Engine) -> Result<GrowthArtifact> {
         target: SurfaceTarget::AppAutofeed.as_str().to_string(),
         slot_order: None,
         title: title.clone(),
-        rationale: "지난 30일 커밋·수면·걸음 요약을 조합한 Stage 4 월간 회고".to_string(),
+        rationale: "지난 30일 저장소별 커밋과 일평균 수면·걸음을 조합한 Stage 4 월간 회고"
+            .to_string(),
         queries: vec![
             MetricQuerySpec {
                 id: "q1".to_string(),
@@ -698,7 +700,7 @@ pub(crate) fn monthly_report(engine: &Engine) -> Result<GrowthArtifact> {
             MetricQuerySpec {
                 id: "q3".to_string(),
                 metric_key: crate::domain::STEPS.to_string(),
-                aggregation: Aggregation::Sum.as_str().to_string(),
+                aggregation: Aggregation::Avg.as_str().to_string(),
                 range_days: 30,
                 group_by: None,
                 dimension_filter: None,

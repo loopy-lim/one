@@ -20,7 +20,7 @@ fn export_schema_writes_the_full_contract_as_valid_json() {
     assert_eq!(schema["schemaVersion"], 1);
     assert_eq!(schema["fieldOrder"], "declaration");
     let commands = schema["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 19);
+    assert_eq!(commands.len(), 20);
 
     let init = command(&schema, "initStore");
     assert_eq!(init["inputType"], "InitStoreInput");
@@ -105,6 +105,10 @@ fn export_schema_writes_the_full_contract_as_valid_json() {
         snapshot["properties"]["sourceSettings"],
         serde_json::json!({ "type": "array", "items": { "$ref": "#/definitions/SourceSettings" } })
     );
+    assert_eq!(
+        snapshot["properties"]["signalMode"],
+        serde_json::json!({ "type": "string" })
+    );
     let source = &definitions["SourceSettings"]["properties"];
     assert_eq!(source["realData"], serde_json::json!({ "type": "boolean" }));
     assert_eq!(source["syncDays"]["format"], "uint32");
@@ -124,6 +128,13 @@ fn export_schema_writes_the_full_contract_as_valid_json() {
     assert_eq!(
         record["inputSchema"]["required"],
         serde_json::json!(["detail", "outcome", "source"])
+    );
+    let signal = command(&schema, "setSignalMode");
+    assert_eq!(signal["inputType"], "SignalModeInput");
+    assert_eq!(signal["outputType"], "AppSnapshot");
+    assert_eq!(
+        signal["inputSchema"]["required"],
+        serde_json::json!(["mode"])
     );
 }
 

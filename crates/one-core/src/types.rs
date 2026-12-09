@@ -337,6 +337,7 @@ pub struct AppSnapshot {
     pub budget: NotificationBudgetStatus,
     pub evolution_stage: u32,
     pub source_settings: Vec<SourceSettings>,
+    pub signal_mode: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -420,6 +421,12 @@ pub struct RecordSourceSyncInput {
     pub source: String,
     pub outcome: String,
     pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SignalModeInput {
+    pub mode: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]

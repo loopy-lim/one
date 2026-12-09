@@ -19,6 +19,8 @@ pub(crate) const NEW_GROUP_WINDOW_DAYS: i64 = 3;
 pub(crate) const COMPILER_MODES: [&str; 2] = ["local", "byok"];
 pub(crate) const COMPILER_RUN_TRIGGERS: [&str; 2] = ["auto", "manual"];
 pub(crate) const COMPILER_RUN_OUTCOMES: [&str; 3] = ["accepted", "rejected", "failed"];
+pub(crate) const SIGNAL_MODES: [&str; 2] = ["cobalt", "monochrome"];
+pub(crate) const DEFAULT_SIGNAL_MODE: &str = "cobalt";
 
 pub(crate) const AUTO_ADD_APPEND_SERIES: &str = "append_series";
 pub(crate) const AUTO_ADD_PROPOSE_PATCH: &str = "propose_patch";

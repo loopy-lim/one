@@ -161,7 +161,7 @@ pub(crate) fn monthly_report(title: &str) -> A2UINode {
             child(
                 "by-repo",
                 "PeriodComparisonBar",
-                props(&[]),
+                props(&[("title", "저장소별 커밋")]),
                 bindings(&[
                     ("primary", "$queries.q1"),
                     ("series", "$queries.q1.groupedSeries"),
@@ -170,17 +170,14 @@ pub(crate) fn monthly_report(title: &str) -> A2UINode {
             child(
                 "sleep",
                 "MetricStatCard",
-                props(&[]),
+                props(&[("title", "일평균 수면")]),
                 bindings(&[("primary", "$queries.q2")]),
             ),
             child(
                 "steps",
-                "ProgressRing",
-                props(&[]),
-                bindings(&[
-                    ("primary", "$queries.q3"),
-                    ("target", "$queries.q3.targetValue"),
-                ]),
+                "MetricStatCard",
+                props(&[("title", "일평균 걸음")]),
+                bindings(&[("primary", "$queries.q3")]),
             ),
         ],
     )

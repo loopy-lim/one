@@ -11,6 +11,7 @@ mod store;
 mod templates;
 mod triggers;
 pub mod types;
+mod ui_settings;
 
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -24,8 +25,9 @@ use crate::types::{
     AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, CompilerState,
     ConnectSourceInput, DisconnectSourceInput, DismissArtifactInput, EmptyInput,
     IngestSamplesInput, InitStoreInput, RecordCompilerRunInput, RecordSourceSyncInput,
-    RemoveUserPolicyInput, ReorderPinnedInput, SimulateGrowthEventInput, SubmitCompiledInput,
-    SubmitCompiledOutput, UpdateCompilerSettingsInput, UpdateSourceSettingsInput,
+    RemoveUserPolicyInput, ReorderPinnedInput, SignalModeInput, SimulateGrowthEventInput,
+    SubmitCompiledInput, SubmitCompiledOutput, UpdateCompilerSettingsInput,
+    UpdateSourceSettingsInput,
 };
 
 enum EngineSlot {
@@ -192,6 +194,14 @@ pub fn record_source_sync(input: RecordSourceSyncInput) -> Result<AppSnapshot> {
     })
 }
 
+#[command]
+pub fn set_signal_mode(input: SignalModeInput) -> Result<AppSnapshot> {
+    with_engine(|engine| {
+        engine.set_signal_mode(&input.mode)?;
+        engine.snapshot()
+    })
+}
+
 static PACKAGE: OnceLock<Package> = OnceLock::new();
 
 pub fn one_package() -> Package {
@@ -217,7 +227,8 @@ pub fn one_package() -> Package {
                 update_compiler_settings,
                 record_compiler_run,
                 update_source_settings,
-                record_source_sync
+                record_source_sync,
+                set_signal_mode
             )
             .build();
             package.register_ffi_with_default(FfiFormat::Json);

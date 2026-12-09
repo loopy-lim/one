@@ -538,6 +538,26 @@ fn compile_monthly_report_lands_a_stage_4_composite_in_the_feed() {
     assert_eq!(report.artifact.queries.len(), 3);
     assert_eq!(report.hydrated_queries.len(), 3);
     assert_eq!(report.hydrated_queries["q1"].grouped_series.len(), 2);
+    let children: Vec<&str> = report
+        .artifact
+        .view
+        .children
+        .iter()
+        .map(|child| child.component.as_str())
+        .collect();
+    assert_eq!(
+        children,
+        ["PeriodComparisonBar", "MetricStatCard", "MetricStatCard"]
+    );
+    assert_eq!(report.artifact.queries[2].aggregation, "avg");
+    let steps = &report.hydrated_queries["q3"];
+    let mean =
+        steps.time_series.iter().map(|p| p.value).sum::<f64>() / steps.time_series.len() as f64;
+    assert!(
+        (steps.current_value - mean).abs() < 0.011,
+        "{}",
+        steps.current_value
+    );
     engine
         .simulate_growth_event("compileMonthlyReport")
         .unwrap();
