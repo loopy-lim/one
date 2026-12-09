@@ -13,7 +13,7 @@ import {
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
 import type { HealthConnectConnector } from "@one/core-client/sources";
-import { useChartPalette } from "../primitives/palette";
+import { useChartPalette, useSignalMode } from "../primitives/palette";
 import type { Engine } from "../useEngine";
 import type { CompilerController } from "../useCompiler";
 import type { SourceSyncController } from "../useSourceSync";
@@ -32,6 +32,39 @@ const events = [
   ["3", "수면 급락 · 이상치 주입", "inject_anomaly"],
   ["4", "월간 회고 뷰 합성", "compile_monthly_report"],
 ] as const;
+
+const signalOptions = [
+  ["cobalt", "코발트"],
+  ["monochrome", "순수 흑백"],
+] as const;
+
+function SignalModeCard() {
+  const { signalMode, setSignalMode } = useSignalMode();
+  return (
+    <Card className="border-border bg-card py-5">
+      <CardHeader>
+        <CardTitle className="text-base">차트 시그널 색</CardTitle>
+        <CardDescription>
+          차트의 신호색을 고릅니다. 코발트 포인트가 기본이고 순수 흑백은 신호까지 흑백 톤으로 그립니다. 앱을
+          다시 열면 코발트로 돌아갑니다.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex-row flex-wrap gap-2">
+        {signalOptions.map(([mode, label]) => (
+          <Button
+            key={mode}
+            size="sm"
+            variant={signalMode === mode ? "default" : "outline"}
+            aria-pressed={signalMode === mode}
+            onPress={() => setSignalMode(mode)}
+          >
+            {label}
+          </Button>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
 
 export function GrowthLab({
   snapshot,
@@ -135,7 +168,7 @@ export function GrowthLab({
         <CardHeader>
           <CardTitle className="text-base">4단계 성장 시뮬레이터</CardTitle>
           <CardDescription>
-            사건을 추가한 뒤 인박스에서 점선 드래프트 제안과 변경 내용을 확인하세요.
+            {`현재 Stage ${snapshot.evolutionStage} · 사건을 추가한 뒤 인박스에서 점선 드래프트 제안과 변경 내용을 확인하세요.`}
           </CardDescription>
         </CardHeader>
         <CardContent className="gap-3">
@@ -277,6 +310,7 @@ export function GrowthLab({
           )}
         </CardContent>
       </Card>
+      <SignalModeCard />
     </View>
   );
 }

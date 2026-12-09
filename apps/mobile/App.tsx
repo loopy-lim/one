@@ -28,7 +28,6 @@ function MobileShell() {
       <StatusBar barStyle={scheme === "dark" ? "light-content" : "dark-content"} />
       <OneApp
         client={client}
-        hostLabel="Mobile · RN JSI + Rustra"
         platformKind="mobile"
         defaultColorScheme={initialScheme}
         onColorSchemeChange={setScheme}

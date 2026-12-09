@@ -22,6 +22,7 @@ import {
 import { ArrowRightIcon, Pressable, Text, View } from "@unikit-bridge/ui/primitives";
 import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import { isWidgetPreview, pinnedLink, resolveQuery } from "../renderer/bindings";
+import { boardSpans, primitiveLabel } from "../renderer/layout";
 import type { Engine } from "../useEngine";
 
 function EmptySurface({
@@ -138,30 +139,33 @@ function ArtifactCard({
     );
   }
   const cardTone = feed
-    ? "gap-4 border-dashed border-muted-foreground bg-card py-5"
+    ? "flex-1 gap-4 border-dashed border-muted-foreground bg-card py-5"
     : selected
-      ? "gap-4 border-primary bg-card py-5"
-      : "gap-4 border-border bg-card py-5";
+      ? "flex-1 gap-4 border-primary bg-card py-5"
+      : "flex-1 gap-4 border-border bg-card py-5";
+  const showMeta =
+    feed || selected || artifact.autoAddPolicy === "append_series" || artifact.version > 1;
   return (
     <Card className={cardTone}>
       <CardHeader className="gap-1.5">
-        <View className="w-full flex-row flex-wrap items-center justify-between gap-2">
-          <View className="flex-row flex-wrap items-center gap-1.5">
-            {feed && (
-              <Badge variant={anomaly ? "destructive" : "secondary"}>
-                {patch ? "업그레이드 제안" : anomaly ? "이상 징후" : "새 제안"}
-              </Badge>
-            )}
-            {selected && <Badge>위젯에서 열림</Badge>}
-            {artifact.autoAddPolicy === "append_series" && (
-              <Badge variant="secondary">실시간 · 자동 추가</Badge>
+        {showMeta && (
+          <View className="w-full flex-row flex-wrap items-center justify-between gap-2">
+            <View className="flex-row flex-wrap items-center gap-1.5">
+              {feed && (
+                <Badge variant={anomaly ? "destructive" : "secondary"}>
+                  {patch ? "업그레이드 제안" : anomaly ? "이상 징후" : "새 제안"}
+                </Badge>
+              )}
+              {selected && <Badge>위젯에서 열림</Badge>}
+              {artifact.autoAddPolicy === "append_series" && (
+                <Badge variant="secondary">실시간 · 자동 추가</Badge>
+              )}
+            </View>
+            {artifact.version > 1 && (
+              <Badge variant="outline">{`v${artifact.version}`}</Badge>
             )}
           </View>
-          <View className="flex-row items-center gap-1.5">
-            <Text className="text-xs text-muted-foreground">{artifact.view.component}</Text>
-            <Badge variant="outline">{`v${artifact.version}`}</Badge>
-          </View>
-        </View>
+        )}
         <CardTitle className="text-base font-semibold leading-snug">{artifact.title}</CardTitle>
         {feed && <CardDescription>{artifact.rationale}</CardDescription>}
       </CardHeader>
@@ -173,15 +177,19 @@ function ArtifactCard({
               <Text className="text-sm font-medium text-foreground">
                 {item.previousVersionTitle ?? "—"}
               </Text>
-              <Text className="text-xs text-muted-foreground">
-                {item.previousVersionComponent ?? "—"}
-              </Text>
+              {item.previousVersionComponent && (
+                <Text className="text-xs text-muted-foreground">
+                  {primitiveLabel(item.previousVersionComponent)}
+                </Text>
+              )}
             </View>
             <ArrowRightIcon className="size-4 text-muted-foreground" />
             <View className="min-w-0 flex-1 gap-0.5">
               <Text className="text-xs text-muted-foreground">변경 후</Text>
               <Text className="text-sm font-semibold text-foreground">{artifact.title}</Text>
-              <Text className="text-xs text-muted-foreground">{artifact.view.component}</Text>
+              <Text className="text-xs text-muted-foreground">
+                {primitiveLabel(artifact.view.component)}
+              </Text>
             </View>
           </View>
         )}
@@ -268,10 +276,14 @@ export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { sele
         onPress={() => go(snapshot.autoFeed.length ? "feed" : "lab")}
       />
     );
+  const spans = boardSpans(ordered);
   return (
     <View className="-mx-2 flex-row flex-wrap">
-      {ordered.map((item) => (
-        <View key={item.artifact.id} className="w-full p-2 md:w-1/2">
+      {ordered.map((item, index) => (
+        <View
+          key={item.artifact.id}
+          className={spans[index] === "full" ? "w-full p-2" : "w-full p-2 sm:w-1/2"}
+        >
           <ArtifactCard item={item} engine={engine} selected={selected === item.artifact.id} />
         </View>
       ))}
@@ -343,12 +355,9 @@ export function Widgets({
           >
             <Card className="gap-3 border-border bg-card py-4" pointerEvents="none">
               <CardHeader className="gap-1">
-                <View className="w-full flex-row items-center justify-between gap-2">
-                  <Text className="text-xs text-muted-foreground">
-                    {item.artifact.view.component}
-                  </Text>
+                {item.artifact.version > 1 && (
                   <Badge variant="outline">{`v${item.artifact.version}`}</Badge>
-                </View>
+                )}
                 <CardTitle className="text-base leading-snug">{item.artifact.title}</CardTitle>
               </CardHeader>
               <CardContent className="gap-3">

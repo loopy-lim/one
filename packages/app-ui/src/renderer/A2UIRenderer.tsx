@@ -1,15 +1,17 @@
+import { useCallback, useState } from "react";
 import type {
   A2UIChildNode,
   HydratedArtifact,
   SemanticPrimitiveId,
 } from "@one/core-client/contract";
-import { Card, CardContent, CardDescription } from "@unikit-bridge/ui";
+import { Card, CardContent, CardDescription, cn } from "@unikit-bridge/ui";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { MetricStatCard, ProgressRing, type VisualProps } from "../primitives/metric";
 import { PeriodComparisonBar, TrendAgainstBaseline } from "../primitives/series";
 import { ActivityHeatmap, CorrelationScatter } from "../primitives/distribution";
 import { ActionAlertBanner } from "../primitives/ActionAlertBanner";
 import { resolveQuery, supportsOsWidget } from "./bindings";
+import { cardTier, compositeColumns, type CardTier } from "./layout";
 
 const visuals = {
   MetricStatCard,
@@ -25,6 +27,30 @@ export interface RendererProps {
   item: HydratedArtifact;
   osWidget?: boolean;
   onApplyPolicy?: VisualProps["onApplyPolicy"];
+}
+
+function useMeasuredWidth() {
+  const [width, setWidth] = useState(0);
+  const onLayout = useCallback((layout: { width: number }) => {
+    const next = Math.round(layout.width);
+    setWidth((prev) => (prev === next ? prev : next));
+  }, []);
+  return { width, onLayout };
+}
+
+function MeasuredVisual({
+  compact,
+  render,
+}: {
+  compact?: boolean;
+  render: (tier: CardTier, width: number) => React.ReactNode;
+}) {
+  const { width, onLayout } = useMeasuredWidth();
+  return (
+    <View onLayout={onLayout} className="w-full">
+      {render(cardTier(width, compact), width)}
+    </View>
+  );
 }
 
 function RenderNode({
@@ -46,7 +72,14 @@ function RenderNode({
   if (!query)
     return <Text className="text-sm text-muted-foreground">연결된 조회 결과가 없습니다.</Text>;
   const Component = visuals[node.component as SemanticPrimitiveId];
-  return <Component query={query} compact={osWidget} onApplyPolicy={onApplyPolicy} />;
+  return (
+    <MeasuredVisual
+      compact={osWidget}
+      render={(tier, width) => (
+        <Component query={query} tier={tier} width={width} onApplyPolicy={onApplyPolicy} />
+      )}
+    />
+  );
 }
 
 export function A2UIRenderer({
@@ -54,22 +87,52 @@ export function A2UIRenderer({
   osWidget = item.artifact.target === "os_widget",
   onApplyPolicy,
 }: RendererProps) {
+  const { width, onLayout } = useMeasuredWidth();
+  const wide = cardTier(width, osWidget) === "wide";
+  const children = item.artifact.view.children;
+  const perRow = compositeColumns(children.length, width);
   return (
-    <View className={osWidget ? "gap-2" : "gap-4"}>
+    <View onLayout={onLayout} className={osWidget ? "gap-2" : "gap-4"}>
       <RenderNode
         node={item.artifact.view}
         item={item}
         osWidget={osWidget}
         onApplyPolicy={onApplyPolicy}
       />
-      {item.artifact.view.children.map((child) => (
-        <View key={child.id} className="gap-2 border-t border-border pt-3">
-          {child.props.title && (
-            <Text className="text-sm font-semibold text-foreground">{child.props.title}</Text>
-          )}
-          <RenderNode node={child} item={item} osWidget={osWidget} onApplyPolicy={onApplyPolicy} />
+      {children.length > 0 && (
+        <View className={cn(osWidget ? "gap-2" : "gap-4", wide && "flex-row flex-wrap")}>
+          {children.map((child, index) => (
+            <View
+              key={child.id}
+              className={cn(
+                "gap-2",
+                wide
+                  ? cn(
+                      "min-w-0",
+                      index % perRow !== 0 && "border-l border-border pl-4",
+                      index >= perRow && "border-t border-border pt-4",
+                    )
+                  : "border-t border-border pt-3",
+              )}
+              style={
+                wide
+                  ? { flexBasis: `${Math.trunc(100 / perRow - 2)}%`, flexGrow: 1 }
+                  : undefined
+              }
+            >
+              {child.props.title && (
+                <Text className="text-sm font-semibold text-foreground">{child.props.title}</Text>
+              )}
+              <RenderNode
+                node={child}
+                item={item}
+                osWidget={osWidget}
+                onApplyPolicy={onApplyPolicy}
+              />
+            </View>
+          ))}
         </View>
-      ))}
+      )}
     </View>
   );
 }

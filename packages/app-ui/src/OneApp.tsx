@@ -24,10 +24,9 @@ import {
   ScrollView,
   Text,
   View,
-  getViewport,
   type BridgeScrollViewRef,
 } from "@unikit-bridge/ui/primitives";
-import { SignalModeProvider, useChartPalette, useSignalMode } from "./primitives/palette";
+import { SignalModeProvider, useChartPalette } from "./primitives/palette";
 import { Feed, Pinned, Widgets } from "./surfaces/Artifacts";
 import { GrowthLab } from "./surfaces/GrowthLab";
 import { useEngine, type Engine } from "./useEngine";
@@ -36,7 +35,6 @@ import { useSourceSync, type SourceSyncController } from "./useSourceSync";
 
 export interface OneAppProps {
   client: OneEngineClient;
-  hostLabel: string;
   platformKind: "mobile" | "desktop";
   defaultDbPath?: string;
   defaultColorScheme?: UnikitColorScheme;
@@ -92,36 +90,10 @@ function ThemeIconButton({
   );
 }
 
-function SignalToggleButton() {
-  const { signalMode, toggleSignalMode } = useSignalMode();
-  const palette = useChartPalette();
-  const isCobalt = signalMode === "cobalt";
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={
-        isCobalt ? "코발트 · 순수 흑백 시그널로 전환" : "순수 흑백 · 코발트 포인트 시그널로 전환"
-      }
-      onPress={toggleSignalMode}
-      className="h-9 flex-row items-center gap-1.5 rounded-full border border-border bg-card px-3"
-    >
-      <View pointerEvents="none">
-        <ChartSurface width={8} height={8}>
-          <ChartCircle cx={4} cy={4} r={3.5} fill={palette.signal} />
-        </ChartSurface>
-      </View>
-      <Text className="text-xs font-medium text-foreground">
-        {isCobalt ? "코발트" : "순수 흑백"}
-      </Text>
-    </Pressable>
-  );
-}
-
 function DesktopRail({
   tab,
   unread,
   snapshot,
-  hostLabel,
   colorScheme,
   onSelect,
   onToggleTheme,
@@ -129,7 +101,6 @@ function DesktopRail({
   tab: string;
   unread: number;
   snapshot?: AppSnapshot;
-  hostLabel: string;
   colorScheme: UnikitColorScheme;
   onSelect: (next: string) => void;
   onToggleTheme: () => void;
@@ -138,13 +109,7 @@ function DesktopRail({
   return (
     <View className="hidden w-56 justify-between border-r border-border bg-card p-5 md:flex">
       <View className="gap-6">
-        <View className="gap-2">
-          <View className="flex-row items-center justify-between gap-2">
-            <Text className="text-2xl font-bold tracking-tight text-foreground">One</Text>
-            {snapshot && <Badge variant="outline">{`Stage ${snapshot.evolutionStage}`}</Badge>}
-          </View>
-          <Text className="text-xs text-muted-foreground">{hostLabel}</Text>
-        </View>
+        <Text className="text-2xl font-bold tracking-tight text-foreground">One</Text>
         <View className="gap-1">
           {tabs.map(([key, name]) => {
             const active = tab === key;
@@ -205,8 +170,7 @@ function DesktopRail({
             })}
           </View>
         )}
-        <View className="flex-row items-center justify-between gap-2">
-          <SignalToggleButton />
+        <View className="flex-row justify-end">
           <ThemeIconButton colorScheme={colorScheme} onPress={onToggleTheme} />
         </View>
       </View>
@@ -239,17 +203,12 @@ function SurfaceSection({
 }) {
   return (
     <View className="gap-4">
-      <View className="flex-row flex-wrap items-baseline justify-between gap-2">
-        <Text
-          accessibilityRole="heading"
-          className="text-xl font-semibold tracking-tight text-foreground"
-        >
-          {title}
-        </Text>
-        <Text className="text-xs text-muted-foreground">
-          {`고정 ${snapshot.pinned.length} · 인박스 ${snapshot.autoFeed.length}`}
-        </Text>
-      </View>
+      <Text
+        accessibilityRole="heading"
+        className="text-xl font-semibold tracking-tight text-foreground"
+      >
+        {title}
+      </Text>
       {tabKey === "pinned" ? (
         <Pinned snapshot={snapshot} engine={engine} go={go} selected={selected} />
       ) : tabKey === "feed" ? (
@@ -270,15 +229,8 @@ function SurfaceSection({
   );
 }
 
-function rowsOf<T>(items: readonly T[], perRow: number): T[][] {
-  return Array.from({ length: Math.ceil(items.length / perRow) }, (_, index) =>
-    items.slice(index * perRow, (index + 1) * perRow),
-  );
-}
-
 function Workspace({
   client,
-  hostLabel,
   platformKind,
   defaultDbPath,
   healthConnect,
@@ -309,14 +261,8 @@ function Workspace({
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
   const isDesktop = platformKind === "desktop";
-  const [viewportWidth, setViewportWidth] = useState(() => getViewport().width);
-  const wideTabs = viewportWidth >= 640;
-  const tabRows = rowsOf(tabs, wideTabs ? tabs.length : 2);
   return (
     <View
-      onLayout={({ width }) => {
-        if (width > 0) setViewportWidth(width);
-      }}
       className={isDesktop ? "h-full flex-1 flex-row bg-background" : "h-full flex-1 bg-background"}
     >
       {isDesktop && (
@@ -324,7 +270,6 @@ function Workspace({
           tab={tab}
           unread={unread}
           snapshot={snapshot}
-          hostLabel={hostLabel}
           colorScheme={resolvedScheme}
           onSelect={(next) => go(next)}
           onToggleTheme={toggleColorScheme}
@@ -332,18 +277,15 @@ function Workspace({
       )}
       <ScrollView ref={scroll} className="min-h-0 flex-1" keyboardShouldPersistTaps="handled">
         <View className="w-full max-w-5xl self-center gap-5 px-4 pb-12 pt-4 md:px-8 md:pt-7">
-          <View className={isDesktop ? "gap-2.5 border-b border-border pb-3.5 md:hidden" : "gap-2.5 border-b border-border pb-3.5"}>
-            <View className="flex-row items-center justify-between gap-2">
-              <View className="flex-row items-center gap-2.5">
-                <Text className="text-3xl font-bold tracking-tight text-foreground">One</Text>
-                {snapshot && <Badge variant="outline">{`Stage ${snapshot.evolutionStage}`}</Badge>}
-              </View>
-              <View className="flex-row items-center gap-2">
-                <SignalToggleButton />
-                <ThemeIconButton colorScheme={resolvedScheme} onPress={toggleColorScheme} />
-              </View>
-            </View>
-            <Text className="text-xs text-muted-foreground">{hostLabel}</Text>
+          <View
+            className={
+              isDesktop
+                ? "flex-row items-center justify-between gap-2 border-b border-border pb-3.5 md:hidden"
+                : "flex-row items-center justify-between gap-2 border-b border-border pb-3.5"
+            }
+          >
+            <Text className="text-3xl font-bold tracking-tight text-foreground">One</Text>
+            <ThemeIconButton colorScheme={resolvedScheme} onPress={toggleColorScheme} />
           </View>
           {error && (
             <Alert variant="destructive" className="border-border bg-card">
@@ -369,21 +311,17 @@ function Workspace({
                 variant="line"
                 className={
                   isDesktop
-                    ? "h-auto w-full flex-col items-stretch self-stretch justify-start gap-0 p-0 md:hidden"
-                    : "h-auto w-full flex-col items-stretch self-stretch justify-start gap-0 p-0"
+                    ? "h-auto w-full flex-row items-stretch self-stretch justify-start gap-0 p-0 web:w-full md:hidden"
+                    : "h-auto w-full flex-row items-stretch self-stretch justify-start gap-0 p-0 web:w-full"
                 }
               >
-                {tabRows.map((row) => (
-                  <View key={`${wideTabs}:${row[0][0]}`} className="flex-row">
-                    {row.map(([key, name]) => (
-                      <TabsTrigger key={key} value={key} className="min-h-11 flex-1 px-2">
-                        {name}
-                        {key === "feed" && unread > 0 && (
-                          <Text className="text-xs font-bold text-foreground">{` (${unread})`}</Text>
-                        )}
-                      </TabsTrigger>
-                    ))}
-                  </View>
+                {tabs.map(([key, name]) => (
+                  <TabsTrigger key={key} value={key} className="min-h-11 flex-1 px-1 sm:px-2">
+                    {name}
+                    {key === "feed" && unread > 0 && (
+                      <Text className="text-xs font-bold text-foreground">{` (${unread})`}</Text>
+                    )}
+                  </TabsTrigger>
                 ))}
               </TabsList>
               {tabs.map(([key, , title]) => (

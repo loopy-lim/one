@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Badge } from "@unikit-bridge/ui";
+import { Badge, cn } from "@unikit-bridge/ui";
 import {
   ChartAreaSeries,
   ChartBarSeries,
@@ -7,6 +7,7 @@ import {
   ChartReferenceLine,
 } from "@unikit-bridge/ui/chart";
 import { Text, View } from "@unikit-bridge/ui/primitives";
+import { barChartWidth } from "../renderer/layout";
 import { number, type VisualProps } from "./metric";
 import { useChartPalette } from "./palette";
 
@@ -75,7 +76,7 @@ export function TrendAgainstBaseline({ query }: VisualProps) {
   );
 }
 
-export function PeriodComparisonBar({ query }: VisualProps) {
+export function PeriodComparisonBar({ query, tier, width }: VisualProps) {
   const palette = useChartPalette();
   const data = query.groupedSeries.map(({ group, value, isNew }) => ({
     group,
@@ -90,6 +91,7 @@ export function PeriodComparisonBar({ query }: VisualProps) {
     }),
     [palette.neutral, palette.signal],
   );
+  const chartWidth = tier === "wide" ? barChartWidth(data.length, width) : undefined;
   return (
     <View className="gap-2">
       {added.length > 0 && (
@@ -99,9 +101,12 @@ export function PeriodComparisonBar({ query }: VisualProps) {
         </View>
       )}
       {data.length ? (
-        <View className="gap-2">
+        <View
+          className={cn("gap-2", chartWidth && "self-center")}
+          style={chartWidth ? { width: chartWidth } : undefined}
+        >
           <ChartContainer
-            width="fluid"
+            width={chartWidth ?? "fluid"}
             height={144}
             config={config}
             data={data}
