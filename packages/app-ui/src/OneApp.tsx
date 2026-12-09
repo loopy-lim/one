@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AppSnapshot, OneEngineClient } from "@one/core-client/contract";
+import type { HealthConnectConnector } from "@one/core-client/sources";
 import {
   Alert,
   AlertDescription,
@@ -23,6 +24,7 @@ import {
   ScrollView,
   Text,
   View,
+  getViewport,
   type BridgeScrollViewRef,
 } from "@unikit-bridge/ui/primitives";
 import { SignalModeProvider, useChartPalette, useSignalMode } from "./primitives/palette";
@@ -30,6 +32,7 @@ import { Feed, Pinned, Widgets } from "./surfaces/Artifacts";
 import { GrowthLab } from "./surfaces/GrowthLab";
 import { useEngine, type Engine } from "./useEngine";
 import { useCompiler, type CompilerController } from "./useCompiler";
+import { useSourceSync, type SourceSyncController } from "./useSourceSync";
 
 export interface OneAppProps {
   client: OneEngineClient;
@@ -38,6 +41,8 @@ export interface OneAppProps {
   defaultDbPath?: string;
   defaultColorScheme?: UnikitColorScheme;
   onColorSchemeChange?: (scheme: UnikitColorScheme) => void;
+  healthConnect?: HealthConnectConnector;
+  githubClientId?: string;
 }
 
 const tabs = [
@@ -215,6 +220,9 @@ function SurfaceSection({
   snapshot,
   engine,
   compiler,
+  sourceSync,
+  healthConnect,
+  githubClientId,
   go,
   selected,
 }: {
@@ -223,6 +231,9 @@ function SurfaceSection({
   snapshot: AppSnapshot;
   engine: Engine;
   compiler: CompilerController;
+  sourceSync: SourceSyncController;
+  healthConnect?: HealthConnectConnector;
+  githubClientId?: string;
   go: (next: string, id?: string) => void;
   selected?: string;
 }) {
@@ -246,15 +257,36 @@ function SurfaceSection({
       ) : tabKey === "widgets" ? (
         <Widgets snapshot={snapshot} openPinned={(id) => go("pinned", id)} />
       ) : (
-        <GrowthLab snapshot={snapshot} engine={engine} compiler={compiler} />
+        <GrowthLab
+          snapshot={snapshot}
+          engine={engine}
+          compiler={compiler}
+          sourceSync={sourceSync}
+          healthConnect={healthConnect}
+          githubClientId={githubClientId}
+        />
       )}
     </View>
   );
 }
 
-function Workspace({ client, hostLabel, platformKind, defaultDbPath }: OneAppProps) {
+function rowsOf<T>(items: readonly T[], perRow: number): T[][] {
+  return Array.from({ length: Math.ceil(items.length / perRow) }, (_, index) =>
+    items.slice(index * perRow, (index + 1) * perRow),
+  );
+}
+
+function Workspace({
+  client,
+  hostLabel,
+  platformKind,
+  defaultDbPath,
+  healthConnect,
+  githubClientId,
+}: OneAppProps) {
   const engine = useEngine(client, defaultDbPath ?? "");
   const compiler = useCompiler(engine);
+  const sourceSync = useSourceSync(engine, healthConnect);
   const { snapshot, error } = engine;
   const { colorScheme, toggleColorScheme } = useUnikitTheme();
   const resolvedScheme: UnikitColorScheme = colorScheme === "dark" ? "dark" : "light";
@@ -277,8 +309,16 @@ function Workspace({ client, hostLabel, platformKind, defaultDbPath }: OneAppPro
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
   const isDesktop = platformKind === "desktop";
+  const [viewportWidth, setViewportWidth] = useState(() => getViewport().width);
+  const wideTabs = viewportWidth >= 640;
+  const tabRows = rowsOf(tabs, wideTabs ? tabs.length : 2);
   return (
-    <View className={isDesktop ? "h-full flex-1 flex-row bg-background" : "h-full flex-1 bg-background"}>
+    <View
+      onLayout={({ width }) => {
+        if (width > 0) setViewportWidth(width);
+      }}
+      className={isDesktop ? "h-full flex-1 flex-row bg-background" : "h-full flex-1 bg-background"}
+    >
       {isDesktop && (
         <DesktopRail
           tab={tab}
@@ -329,21 +369,21 @@ function Workspace({ client, hostLabel, platformKind, defaultDbPath }: OneAppPro
                 variant="line"
                 className={
                   isDesktop
-                    ? "h-auto w-full flex-wrap self-stretch justify-start gap-0 p-0 md:hidden"
-                    : "h-auto w-full flex-wrap self-stretch justify-start gap-0 p-0"
+                    ? "h-auto w-full flex-col items-stretch self-stretch justify-start gap-0 p-0 md:hidden"
+                    : "h-auto w-full flex-col items-stretch self-stretch justify-start gap-0 p-0"
                 }
               >
-                {tabs.map(([key, name]) => (
-                  <TabsTrigger
-                    key={key}
-                    value={key}
-                    className="min-h-11 w-1/2 flex-none px-2 sm:w-auto sm:flex-1"
-                  >
-                    {name}
-                    {key === "feed" && unread > 0 && (
-                      <Text className="text-xs font-bold text-foreground">{` (${unread})`}</Text>
-                    )}
-                  </TabsTrigger>
+                {tabRows.map((row) => (
+                  <View key={`${wideTabs}:${row[0][0]}`} className="flex-row">
+                    {row.map(([key, name]) => (
+                      <TabsTrigger key={key} value={key} className="min-h-11 flex-1 px-2">
+                        {name}
+                        {key === "feed" && unread > 0 && (
+                          <Text className="text-xs font-bold text-foreground">{` (${unread})`}</Text>
+                        )}
+                      </TabsTrigger>
+                    ))}
+                  </View>
                 ))}
               </TabsList>
               {tabs.map(([key, , title]) => (
@@ -354,6 +394,9 @@ function Workspace({ client, hostLabel, platformKind, defaultDbPath }: OneAppPro
                     snapshot={snapshot}
                     engine={engine}
                     compiler={compiler}
+                    sourceSync={sourceSync}
+                    healthConnect={healthConnect}
+                    githubClientId={githubClientId}
                     go={go}
                     selected={selected}
                   />

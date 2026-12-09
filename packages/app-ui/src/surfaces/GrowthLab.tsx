@@ -12,13 +12,16 @@ import {
 } from "@unikit-bridge/ui";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
+import type { HealthConnectConnector } from "@one/core-client/sources";
 import { useChartPalette } from "../primitives/palette";
 import type { Engine } from "../useEngine";
 import type { CompilerController } from "../useCompiler";
+import type { SourceSyncController } from "../useSourceSync";
 import { compileExample } from "./compileExample";
 import { CompilerSettingsCard } from "./CompilerSettings";
+import { SourceRow } from "./SourceConnect";
 
-const sources = [
+const sourceDefs = [
   ["github", "GitHub", "클라우드 API"],
   ["health_connect", "Health Connect", "Android · 기기 SDK"],
   ["healthkit", "HealthKit", "iOS · 기기 SDK"],
@@ -34,10 +37,16 @@ export function GrowthLab({
   snapshot,
   engine,
   compiler,
+  sourceSync,
+  healthConnect,
+  githubClientId,
 }: {
   snapshot: AppSnapshot;
   engine: Engine;
   compiler: CompilerController;
+  sourceSync: SourceSyncController;
+  healthConnect?: HealthConnectConnector;
+  githubClientId?: string;
 }) {
   const { client, busy, mutate } = engine;
   const palette = useChartPalette();
@@ -65,53 +74,58 @@ export function GrowthLab({
         <CardHeader>
           <CardTitle className="text-base">데이터 소스 연결</CardTitle>
           <CardDescription>
-            샘플 기록으로 연결부터 성장 제안까지 시험합니다. 실제 계정이나 건강 데이터 접근 권한은
-            요청하지 않습니다.
+            샘플로 먼저 시험하거나 실제 기록을 연결합니다. 실제 연결은 직접 선택할 때만 계정·건강 데이터
+            접근 권한을 요청합니다.
           </CardDescription>
         </CardHeader>
         <CardContent className="gap-4">
-          {sources.map(([key, title, channel], i) => {
-            const metrics = snapshot.sources.filter((m) => m.source === key);
-            const connected = metrics.some((m) => m.connected);
-            const days = metrics.reduce((n, m) => Math.max(n, m.sampleDays), 0);
-            const count = metrics.reduce((n, m) => n + m.sampleCount, 0);
+          {sourceDefs.map(([key, title], index) => {
+            const metrics = snapshot.sources.filter((metric) => metric.source === key);
+            const connected = metrics.some((metric) => metric.connected);
             return (
               <View key={key} className="gap-2.5">
-                {i > 0 && <Separator />}
-                <View className="flex-row flex-wrap items-center justify-between gap-3">
-                  <View className="flex-row items-center gap-2.5">
-                    <ChartSurface width={8} height={8}>
-                      <ChartCircle
-                        cx={4}
-                        cy={4}
-                        r={3.5}
-                        fill={connected ? palette.signal : palette.border}
-                      />
-                    </ChartSurface>
-                    <View className="gap-0.5">
-                      <Text className="text-sm font-semibold text-foreground">{title}</Text>
-                      <Text className="text-xs text-muted-foreground">{channel}</Text>
-                    </View>
-                  </View>
-                  <Button
-                    size="sm"
-                    variant={connected ? "outline" : "default"}
-                    disabled={busy}
-                    accessibilityLabel={`${title} ${connected ? "연결 해제" : "샘플 연결"}`}
-                    onPress={() =>
+                {index > 0 && <Separator />}
+                <SourceRow
+                  sourceKey={key}
+                  title={title}
+                  channel={sourceDefs[index][2]}
+                  snapshot={snapshot}
+                  healthConnect={healthConnect}
+                  githubClientId={githubClientId}
+                  actions={{
+                    syncing: sourceSync.syncing,
+                    sync: sourceSync.sync,
+                    connectSample: () =>
                       mutate(
                         () =>
                           connected
                             ? client.disconnectSource({ source: key })
                             : client.connectSource({ source: key, seedDays: 7 }),
                         `${title} ${connected ? "연결을 해제했습니다." : "샘플을 연결했습니다."}`,
-                      )
-                    }
-                  >
-                    {connected ? "연결 해제" : "샘플 연결"}
-                  </Button>
-                </View>
-                <Text className="text-xs text-muted-foreground">{`${connected ? "연결됨" : "연결 안 됨"} · ${days}일 · ${count}건`}</Text>
+                      ),
+                    disconnectReal: () =>
+                      mutate(async () => {
+                        const settings = snapshot.sourceSettings.find((item) => item.source === key);
+                        await client.updateSourceSettings({
+                          source: key,
+                          realData: false,
+                          account: "",
+                          token: "",
+                          repos: [],
+                          syncDays: settings?.syncDays ?? 30,
+                          autoSync: settings?.autoSync ?? true,
+                        });
+                        return client.disconnectSource({ source: key });
+                      }, `${title} 실제 연결을 해제했습니다.`),
+                    saveGithub: async (input) => {
+                      const next = await mutate(
+                        () => client.updateSourceSettings(input),
+                        `${title} 실제 연결 설정을 저장했습니다.`,
+                      );
+                      return next?.sourceSettings.find((item) => item.source === key);
+                    },
+                  }}
+                />
               </View>
             );
           })}

@@ -10,14 +10,16 @@ export function useEngine(client: OneEngineClient, dbPath: string) {
   const locked = useRef(true);
   const generation = useRef(0);
 
-  async function run<T>(operation: () => Promise<T>, accept: (value: T) => void) {
-    if (locked.current) return;
+  async function run<T>(operation: () => Promise<T>, accept: (value: T) => void): Promise<T | undefined> {
+    if (locked.current) return undefined;
     const current = generation.current;
     locked.current = true;
     setBusy(true);
     setError(undefined);
+    let result: T | undefined;
     try {
       const value = await operation();
+      result = value;
       if (generation.current === current) accept(value);
     } catch (cause) {
       if (generation.current === current) {
@@ -31,6 +33,7 @@ export function useEngine(client: OneEngineClient, dbPath: string) {
         setBusy(false);
       }
     }
+    return result;
   }
 
   useEffect(() => {

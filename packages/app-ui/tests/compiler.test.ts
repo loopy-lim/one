@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { CompilerGrowthResult } from "@one/core-client/compiler";
 import type { AppSnapshot, CompilerState } from "@one/core-client/contract";
+import { describeConnection, describeSyncedSource } from "../src/sourceText";
 import {
   COMPILER_MODES,
   addressPlaceholder,
@@ -102,5 +103,30 @@ describe("compiler status text", () => {
       title: "컴파일 요청에 실패했습니다.",
       description: "서버 없음",
     });
+  });
+});
+
+describe("source status text", () => {
+  const base = { realData: true, account: "loopy-lim", token: "", repos: [], syncDays: 30, autoSync: true, updatedAt: "" };
+
+  test("describes sample and real connections", () => {
+    expect(describeConnection({ connected: false, real: false, days: 0, count: 0 })).toBe("연결 안 됨 · 0일 · 0건");
+    expect(describeConnection({ connected: true, real: false, days: 7, count: 28 })).toBe("연결됨 · 7일 · 28건");
+    expect(describeConnection({ connected: true, real: true, days: 30, count: 360 })).toBe(
+      "실제 연결됨 · 30일 · 360건",
+    );
+  });
+
+  test("describes the last sync in local time with its detail", () => {
+    expect(describeSyncedSource(undefined)).toBeUndefined();
+    expect(describeSyncedSource({ ...base, source: "github", lastSyncAt: null, lastSyncDetail: null })).toBeUndefined();
+    expect(
+      describeSyncedSource({
+        ...base,
+        source: "github",
+        lastSyncAt: "2026-12-08T15:00:00Z",
+        lastSyncDetail: "2개 저장소 · 30일 · 기록 120건",
+      }),
+    ).toMatch(/^마지막 동기화 12월 \d일 \d\d:\d\d · 2개 저장소 · 30일 · 기록 120건$/);
   });
 });
