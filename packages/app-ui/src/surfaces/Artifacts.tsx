@@ -19,10 +19,16 @@ import {
   Input,
   Separator,
 } from "@unikit-bridge/ui";
-import { ArrowRightIcon, Pressable, Text, View } from "@unikit-bridge/ui/primitives";
+import {
+  ArrowRightIcon,
+  Pressable,
+  Text,
+  View,
+  getViewport,
+} from "@unikit-bridge/ui/primitives";
 import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import { isWidgetPreview, pinnedLink, resolveQuery } from "../renderer/bindings";
-import { boardSpans, primitiveLabel } from "../renderer/layout";
+import { boardCellClass, boardColumns, boardSpans, primitiveLabel } from "../renderer/layout";
 import type { Engine } from "../useEngine";
 
 function EmptySurface({
@@ -260,6 +266,7 @@ function ArtifactCard({
 type SurfaceProps = { snapshot: AppSnapshot; engine: Engine; go: (tab: string) => void };
 
 export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { selected?: string }) {
+  const [width, setWidth] = useState(() => getViewport().width);
   const active = snapshot.pinned.filter((item) => item.artifact.status === "active");
   const ordered = selected
     ? [
@@ -278,11 +285,16 @@ export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { sele
     );
   const spans = boardSpans(ordered);
   return (
-    <View className="-mx-2 flex-row flex-wrap">
+    <View
+      onLayout={({ width: next }) => {
+        if (next > 0) setWidth(next);
+      }}
+      className="-mx-2 flex-row flex-wrap"
+    >
       {ordered.map((item, index) => (
         <View
           key={item.artifact.id}
-          className={spans[index] === "full" ? "w-full p-2" : "w-full p-2 sm:w-1/2"}
+          className={boardCellClass(spans[index]!, boardColumns(width))}
         >
           <ArtifactCard item={item} engine={engine} selected={selected === item.artifact.id} />
         </View>

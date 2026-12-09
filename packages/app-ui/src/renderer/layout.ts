@@ -38,6 +38,14 @@ export function boardSpans(items: readonly HydratedArtifact[]) {
   return spans;
 }
 
+export function boardColumns(width: number) {
+  return width >= 640 ? 2 : 1;
+}
+
+export function boardCellClass(span: "half" | "full", columns: number) {
+  return span === "full" || columns < 2 ? "w-full p-2" : "w-1/2 p-2";
+}
+
 export function compositeColumns(count: number, width: number) {
   return Math.max(1, Math.min(count, Math.trunc((width + 16) / 276)));
 }

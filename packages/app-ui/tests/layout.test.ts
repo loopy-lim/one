@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { GrowthArtifact, HydratedArtifact, HydratedQueryResult } from "@one/core-client/contract";
 import {
   barChartWidth,
+  boardCellClass,
+  boardColumns,
   boardSpan,
   boardSpans,
   cardTier,
@@ -53,6 +55,13 @@ describe("card tier by measured width", () => {
 });
 
 describe("board span", () => {
+  test("two columns start at the measured board width, not at a viewport class", () => {
+    expect(boardColumns(639)).toBe(1);
+    expect(boardColumns(640)).toBe(2);
+    expect(boardCellClass("half", 1)).toBe("w-full p-2");
+    expect(boardCellClass("half", 2)).toBe("w-1/2 p-2");
+    expect(boardCellClass("full", 2)).toBe("w-full p-2");
+  });
   test("single widgets take half a row", () => {
     expect(boardSpan(barItem(3))).toBe("half");
     const stat = compileExample(true, new Date("2026-01-01"));
