@@ -104,6 +104,7 @@ const snapshot: AppSnapshot = {
   ],
   budget: { dailyLimit: 3, sentToday: 0, weeklyProposalLimit: 3, proposedThisWeek: 0 },
   evolutionStage: 2,
+  signalMode: "cobalt",
 };
 
 const trend = JSON.stringify({
@@ -187,6 +188,7 @@ function fakeClient(options: FakeClientOptions = {}) {
     updateCompilerSettings: unused,
     updateSourceSettings: unused,
     recordSourceSync: unused,
+    setSignalMode: unused,
     getCompilerState: async () => options.state ?? state,
     getCompilerPayload: async () => options.payload ?? payload,
     submitCompiledArtifact: async ({ artifactJson }) => {

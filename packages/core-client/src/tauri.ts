@@ -44,6 +44,7 @@ function createHttpBridgeClient(baseUrl: string): OneEngineClient {
     recordCompilerRun: (input) => invoke("recordCompilerRun", input),
     updateSourceSettings: (input) => invoke("updateSourceSettings", input),
     recordSourceSync: (input) => invoke("recordSourceSync", input),
+    setSignalMode: (input) => invoke("setSignalMode", input),
   };
 }
 

@@ -10,6 +10,7 @@ export type PolicyActionType =
   | "reject_pattern"
   | "goal_target";
 export type TriggerKind = "capability" | "maturity" | "cross_domain" | "anomaly_decay";
+export type SignalMode = "cobalt" | "monochrome";
 
 export type SemanticPrimitiveId =
   | "MetricStatCard"
@@ -309,6 +310,7 @@ export interface AppSnapshot {
   lastTriggers: TriggerEvaluation[];
   budget: NotificationBudgetStatus;
   evolutionStage: number;
+  signalMode: string;
 }
 
 export interface SubmitCompiledOutput {
@@ -350,4 +352,5 @@ export interface OneEngineClient {
   recordCompilerRun(input: RecordCompilerRunInput): Promise<CompilerState>;
   updateSourceSettings(input: UpdateSourceSettingsInput): Promise<AppSnapshot>;
   recordSourceSync(input: RecordSourceSyncInput): Promise<AppSnapshot>;
+  setSignalMode(input: { mode: SignalMode }): Promise<AppSnapshot>;
 }

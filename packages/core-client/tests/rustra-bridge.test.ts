@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runCompilerGrowth } from "../src/compiler";
-import type { CompilerPayload } from "../src/contract";
+import type { CompilerPayload, SignalMode } from "../src/contract";
 import { createBunOneClient, disposeBunOneClient } from "../src/bun";
 import { syncGithub } from "../src/sources";
 
@@ -286,5 +286,17 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
       },
     );
     expect(stored.sources.find((metric) => metric.key === "github.commits.daily")?.sampleCount).toBe(30);
+  });
+
+  test("stores the chart signal mode with the device data", async () => {
+    expect((await client.getSnapshot({})).signalMode).toBe("cobalt");
+    const switched = await client.setSignalMode({ mode: "monochrome" });
+    expect(switched.signalMode).toBe("monochrome");
+    const reopened = await client.initStore({ dbPath });
+    expect(reopened.signalMode).toBe("monochrome");
+    await expect(
+      client.setSignalMode({ mode: "neon" as unknown as SignalMode }),
+    ).rejects.toThrow();
+    await client.setSignalMode({ mode: "cobalt" });
   });
 });

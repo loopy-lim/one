@@ -46,6 +46,8 @@ const handlers: Record<string, (input: unknown) => Promise<unknown>> = {
     ),
   recordSourceSync: (input) =>
     client.recordSourceSync(input as Parameters<OneEngineClient["recordSourceSync"]>[0]),
+  setSignalMode: (input) =>
+    client.setSignalMode(input as Parameters<OneEngineClient["setSignalMode"]>[0]),
 };
 
 if (dbPath) {

@@ -47,6 +47,7 @@ export interface GeneratedRustraModule {
   recordCompilerRun(input: RecordCompilerRunInput): Promise<CompilerState>;
   updateSourceSettings(input: UpdateSourceSettingsInput): Promise<AppSnapshot>;
   recordSourceSync(input: RecordSourceSyncInput): Promise<AppSnapshot>;
+  setSignalMode(input: { mode: string }): Promise<AppSnapshot>;
 }
 
 export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
@@ -128,6 +129,10 @@ export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
     async recordSourceSync(input) {
       await ready();
       return mod.recordSourceSync(input);
+    },
+    async setSignalMode(input) {
+      await ready();
+      return mod.setSignalMode(input);
     },
   };
 }

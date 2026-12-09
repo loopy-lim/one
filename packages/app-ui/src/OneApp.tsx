@@ -262,90 +262,92 @@ function Workspace({
   }
   const isDesktop = platformKind === "desktop";
   return (
-    <View
-      className={isDesktop ? "h-full flex-1 flex-row bg-background" : "h-full flex-1 bg-background"}
-    >
-      {isDesktop && (
-        <DesktopRail
-          tab={tab}
-          unread={unread}
-          snapshot={snapshot}
-          colorScheme={resolvedScheme}
-          onSelect={(next) => go(next)}
-          onToggleTheme={toggleColorScheme}
-        />
-      )}
-      <ScrollView ref={scroll} className="min-h-0 flex-1" keyboardShouldPersistTaps="handled">
-        <View className="w-full max-w-5xl self-center gap-5 px-4 pb-12 pt-4 md:px-8 md:pt-7">
-          <View
-            className={
-              isDesktop
-                ? "flex-row items-center justify-between gap-2 border-b border-border pb-3.5 md:hidden"
-                : "flex-row items-center justify-between gap-2 border-b border-border pb-3.5"
-            }
-          >
-            <Text className="text-3xl font-bold tracking-tight text-foreground">One</Text>
-            <ThemeIconButton colorScheme={resolvedScheme} onPress={toggleColorScheme} />
-          </View>
-          {error && (
-            <Alert variant="destructive" className="border-border bg-card">
-              <AlertTitle>요청을 완료하지 못했습니다</AlertTitle>
-              <AlertDescription>{error}</AlertDescription>
-              {!snapshot && (
-                <Button size="sm" variant="outline" onPress={engine.retry}>
-                  다시 열기
-                </Button>
-              )}
-            </Alert>
-          )}
-          {!snapshot && !error && (
-            <View className="gap-3">
-              <Text className="text-sm text-muted-foreground">로컬 저장소 여는 중…</Text>
-              <Skeleton className="h-5 w-1/3" />
-              <Skeleton className="h-28 w-full" />
+    <SignalModeProvider signalMode={snapshot?.signalMode ?? "cobalt"}>
+      <View
+        className={isDesktop ? "h-full flex-1 flex-row bg-background" : "h-full flex-1 bg-background"}
+      >
+        {isDesktop && (
+          <DesktopRail
+            tab={tab}
+            unread={unread}
+            snapshot={snapshot}
+            colorScheme={resolvedScheme}
+            onSelect={(next) => go(next)}
+            onToggleTheme={toggleColorScheme}
+          />
+        )}
+        <ScrollView ref={scroll} className="min-h-0 flex-1" keyboardShouldPersistTaps="handled">
+          <View className="w-full max-w-5xl self-center gap-5 px-4 pb-12 pt-4 md:px-8 md:pt-7">
+            <View
+              className={
+                isDesktop
+                  ? "flex-row items-center justify-between gap-2 border-b border-border pb-3.5 md:hidden"
+                  : "flex-row items-center justify-between gap-2 border-b border-border pb-3.5"
+              }
+            >
+              <Text className="text-3xl font-bold tracking-tight text-foreground">One</Text>
+              <ThemeIconButton colorScheme={resolvedScheme} onPress={toggleColorScheme} />
             </View>
-          )}
-          {snapshot && (
-            <Tabs value={tab} onValueChange={go} className="gap-5">
-              <TabsList
-                variant="line"
-                className={
-                  isDesktop
-                    ? "h-auto w-full flex-row items-stretch self-stretch justify-start gap-0 p-0 web:w-full md:hidden"
-                    : "h-auto w-full flex-row items-stretch self-stretch justify-start gap-0 p-0 web:w-full"
-                }
-              >
-                {tabs.map(([key, name]) => (
-                  <TabsTrigger key={key} value={key} className="min-h-11 flex-1 px-1 sm:px-2">
-                    {name}
-                    {key === "feed" && unread > 0 && (
-                      <Text className="text-xs font-bold text-foreground">{` (${unread})`}</Text>
-                    )}
-                  </TabsTrigger>
+            {error && (
+              <Alert variant="destructive" className="border-border bg-card">
+                <AlertTitle>요청을 완료하지 못했습니다</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+                {!snapshot && (
+                  <Button size="sm" variant="outline" onPress={engine.retry}>
+                    다시 열기
+                  </Button>
+                )}
+              </Alert>
+            )}
+            {!snapshot && !error && (
+              <View className="gap-3">
+                <Text className="text-sm text-muted-foreground">로컬 저장소 여는 중…</Text>
+                <Skeleton className="h-5 w-1/3" />
+                <Skeleton className="h-28 w-full" />
+              </View>
+            )}
+            {snapshot && (
+              <Tabs value={tab} onValueChange={go} className="gap-5">
+                <TabsList
+                  variant="line"
+                  className={
+                    isDesktop
+                      ? "h-auto w-full flex-row items-stretch self-stretch justify-start gap-0 p-0 web:w-full md:hidden"
+                      : "h-auto w-full flex-row items-stretch self-stretch justify-start gap-0 p-0 web:w-full"
+                  }
+                >
+                  {tabs.map(([key, name]) => (
+                    <TabsTrigger key={key} value={key} className="min-h-11 flex-1 px-1 sm:px-2">
+                      {name}
+                      {key === "feed" && unread > 0 && (
+                        <Text className="text-xs font-bold text-foreground">{` (${unread})`}</Text>
+                      )}
+                    </TabsTrigger>
+                  ))}
+                </TabsList>
+                {tabs.map(([key, , title]) => (
+                  <TabsContent key={key} value={key} className="gap-4">
+                    <SurfaceSection
+                      tabKey={key}
+                      title={title}
+                      snapshot={snapshot}
+                      engine={engine}
+                      compiler={compiler}
+                      sourceSync={sourceSync}
+                      healthConnect={healthConnect}
+                      githubClientId={githubClientId}
+                      go={go}
+                      selected={selected}
+                    />
+                  </TabsContent>
                 ))}
-              </TabsList>
-              {tabs.map(([key, , title]) => (
-                <TabsContent key={key} value={key} className="gap-4">
-                  <SurfaceSection
-                    tabKey={key}
-                    title={title}
-                    snapshot={snapshot}
-                    engine={engine}
-                    compiler={compiler}
-                    sourceSync={sourceSync}
-                    healthConnect={healthConnect}
-                    githubClientId={githubClientId}
-                    go={go}
-                    selected={selected}
-                  />
-                </TabsContent>
-              ))}
-            </Tabs>
-          )}
-        </View>
-      </ScrollView>
-      <Toaster />
-    </View>
+              </Tabs>
+            )}
+          </View>
+        </ScrollView>
+        <Toaster />
+      </View>
+    </SignalModeProvider>
   );
 }
 
@@ -356,9 +358,7 @@ export function OneApp(props: OneAppProps) {
       defaultColorScheme={props.defaultColorScheme}
       onColorSchemeChange={props.onColorSchemeChange}
     >
-      <SignalModeProvider>
-        <Workspace {...props} />
-      </SignalModeProvider>
+      <Workspace {...props} />
     </UnikitThemeProvider>
   );
 }

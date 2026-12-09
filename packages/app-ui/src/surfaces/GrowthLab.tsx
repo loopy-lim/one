@@ -13,7 +13,7 @@ import {
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
 import type { HealthConnectConnector } from "@one/core-client/sources";
-import { useChartPalette, useSignalMode } from "../primitives/palette";
+import { useChartPalette } from "../primitives/palette";
 import type { Engine } from "../useEngine";
 import type { CompilerController } from "../useCompiler";
 import type { SourceSyncController } from "../useSourceSync";
@@ -38,15 +38,15 @@ const signalOptions = [
   ["monochrome", "순수 흑백"],
 ] as const;
 
-function SignalModeCard() {
-  const { signalMode, setSignalMode } = useSignalMode();
+function SignalModeCard({ engine, signalMode }: { engine: Engine; signalMode: string }) {
+  const { client, busy, mutate } = engine;
   return (
     <Card className="border-border bg-card py-5">
       <CardHeader>
         <CardTitle className="text-base">차트 시그널 색</CardTitle>
         <CardDescription>
-          차트의 신호색을 고릅니다. 코발트 포인트가 기본이고 순수 흑백은 신호까지 흑백 톤으로 그립니다. 앱을
-          다시 열면 코발트로 돌아갑니다.
+          차트의 신호색을 고릅니다. 코발트 포인트가 기본이고 순수 흑백은 신호까지 흑백 톤으로 그립니다. 선택은 이
+          기기에 저장됩니다.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex-row flex-wrap gap-2">
@@ -56,7 +56,10 @@ function SignalModeCard() {
             size="sm"
             variant={signalMode === mode ? "default" : "outline"}
             aria-pressed={signalMode === mode}
-            onPress={() => setSignalMode(mode)}
+            disabled={busy}
+            onPress={() =>
+              mutate(() => client.setSignalMode({ mode }), "차트 시그널 색을 저장했습니다.")
+            }
           >
             {label}
           </Button>
@@ -310,7 +313,7 @@ export function GrowthLab({
           )}
         </CardContent>
       </Card>
-      <SignalModeCard />
+      <SignalModeCard engine={engine} signalMode={snapshot.signalMode} />
     </View>
   );
 }

@@ -1,19 +1,15 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { getThemeTokens, useUnikitTheme, type UnikitColorScheme } from "@unikit-bridge/ui";
 
 export type SignalMode = "cobalt" | "monochrome";
 
-type SignalContextValue = {
-  signalMode: SignalMode;
-  setSignalMode: (mode: SignalMode) => void;
-  toggleSignalMode: () => void;
-};
+export function isSignalMode(value: string): value is SignalMode {
+  return value === "cobalt" || value === "monochrome";
+}
 
-const SignalModeContext = createContext<SignalContextValue>({
-  signalMode: "cobalt",
-  setSignalMode: () => {},
-  toggleSignalMode: () => {},
-});
+type SignalContextValue = { signalMode: SignalMode };
+
+const SignalModeContext = createContext<SignalContextValue>({ signalMode: "cobalt" });
 
 const CHANNEL_RE = /^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%$/;
 
@@ -74,32 +70,24 @@ export function resolveChartPalette(colorScheme: UnikitColorScheme, signalMode: 
 }
 
 export function SignalModeProvider({
-  defaultMode = "cobalt",
+  signalMode,
   children,
 }: {
-  defaultMode?: SignalMode;
+  signalMode: string;
   children: ReactNode;
 }) {
-  const [signalMode, setSignalMode] = useState<SignalMode>(defaultMode);
-  const value = useMemo<SignalContextValue>(
-    () => ({
-      signalMode,
-      setSignalMode,
-      toggleSignalMode: () =>
-        setSignalMode((prev) => (prev === "cobalt" ? "monochrome" : "cobalt")),
-    }),
-    [signalMode],
-  );
+  const mode = isSignalMode(signalMode) ? signalMode : "cobalt";
+  const value = useMemo<SignalContextValue>(() => ({ signalMode: mode }), [mode]);
   return <SignalModeContext.Provider value={value}>{children}</SignalModeContext.Provider>;
 }
 
 export function useSignalMode() {
-  return useContext(SignalModeContext);
+  return useContext(SignalModeContext).signalMode;
 }
 
 export function useChartPalette() {
   const { colorScheme } = useUnikitTheme();
-  const { signalMode } = useSignalMode();
+  const signalMode = useSignalMode();
   const mode: UnikitColorScheme = colorScheme === "dark" ? "dark" : "light";
   return useMemo(() => resolveChartPalette(mode, signalMode), [mode, signalMode]);
 }
