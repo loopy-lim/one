@@ -91,6 +91,7 @@ const state: CompilerState = { settings, ready: true, issues: [], lastRun: null,
 const snapshot: AppSnapshot = {
   dbPath: ":memory:",
   sources: [],
+  sourceSettings: [],
   pinned: [],
   autoFeed: [],
   osWidgets: [],
@@ -184,6 +185,8 @@ function fakeClient(options: FakeClientOptions = {}) {
     applyUserPolicy: unused,
     removeUserPolicy: unused,
     updateCompilerSettings: unused,
+    updateSourceSettings: unused,
+    recordSourceSync: unused,
     getCompilerState: async () => options.state ?? state,
     getCompilerPayload: async () => options.payload ?? payload,
     submitCompiledArtifact: async ({ artifactJson }) => {
@@ -323,6 +326,20 @@ describe("compiler request", () => {
       }),
     ).rejects.toThrow("connection refused");
     expect(refused.requests).toHaveLength(0);
+    await expect(
+      requestChatCompletion(settings, [], {
+        fetch: async () => {
+          throw new Error("Network request failed");
+        },
+      }),
+    ).rejects.toThrow("네트워크 오류 (Network request failed) · 주소와 포트");
+    await expect(
+      probeCompiler(settings, {
+        fetch: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      }),
+    ).rejects.toThrow("서버에 연결하지 못했습니다: 네트워크 오류 (Failed to fetch)");
   });
 });
 

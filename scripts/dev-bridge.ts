@@ -40,6 +40,12 @@ const handlers: Record<string, (input: unknown) => Promise<unknown>> = {
     ),
   recordCompilerRun: (input) =>
     client.recordCompilerRun(input as Parameters<OneEngineClient["recordCompilerRun"]>[0]),
+  updateSourceSettings: (input) =>
+    client.updateSourceSettings(
+      input as Parameters<OneEngineClient["updateSourceSettings"]>[0],
+    ),
+  recordSourceSync: (input) =>
+    client.recordSourceSync(input as Parameters<OneEngineClient["recordSourceSync"]>[0]),
 };
 
 if (dbPath) {

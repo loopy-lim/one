@@ -264,9 +264,43 @@ export interface NotificationBudgetStatus {
   proposedThisWeek: number;
 }
 
+export type SourceKey = "github" | "health_connect" | "healthkit";
+
+export interface SourceSettings {
+  source: string;
+  realData: boolean;
+  account: string;
+  token: string;
+  repos: string[];
+  syncDays: number;
+  autoSync: boolean;
+  updatedAt: string;
+  lastSyncAt?: string | null;
+  lastSyncDetail?: string | null;
+}
+
+export interface UpdateSourceSettingsInput {
+  source: string;
+  realData: boolean;
+  account: string;
+  token: string;
+  repos: string[];
+  syncDays: number;
+  autoSync: boolean;
+}
+
+export type SourceSyncOutcome = "accepted" | "failed";
+
+export interface RecordSourceSyncInput {
+  source: string;
+  outcome: SourceSyncOutcome | string;
+  detail: string;
+}
+
 export interface AppSnapshot {
   dbPath: string;
   sources: MetricCatalogItem[];
+  sourceSettings: SourceSettings[];
   pinned: HydratedArtifact[];
   autoFeed: HydratedArtifact[];
   osWidgets: HydratedArtifact[];
@@ -314,4 +348,6 @@ export interface OneEngineClient {
   getCompilerState(input: Record<string, never>): Promise<CompilerState>;
   updateCompilerSettings(input: UpdateCompilerSettingsInput): Promise<CompilerState>;
   recordCompilerRun(input: RecordCompilerRunInput): Promise<CompilerState>;
+  updateSourceSettings(input: UpdateSourceSettingsInput): Promise<AppSnapshot>;
+  recordSourceSync(input: RecordSourceSyncInput): Promise<AppSnapshot>;
 }

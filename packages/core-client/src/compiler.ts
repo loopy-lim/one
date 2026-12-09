@@ -158,6 +158,16 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const UNREACHABLE = /network request failed|failed to fetch|load failed|networkerror/i;
+
+const UNREACHABLE_HINT =
+  "주소와 포트가 맞고 서버가 켜져 있으며, 휴대폰과 같은 네트워크(Wi-Fi·VPN)인지 확인하세요";
+
+export function describeUnreachable(cause: unknown): string {
+  const message = describeError(cause);
+  return UNREACHABLE.test(message) ? `네트워크 오류 (${message})` : message;
+}
+
 export async function requestChatCompletion(
   settings: CompilerSettings,
   messages: ChatMessage[],
@@ -198,8 +208,13 @@ export async function requestChatCompletion(
         });
     } catch (error) {
       if (deps.signal?.aborted) throw new Error("요청을 취소했습니다");
-      if (controller.signal.aborted) throw new Error("요청 시간을 초과했습니다");
-      throw new Error(`모델 서버에 연결하지 못했습니다: ${describeError(error)}`);
+      if (controller.signal.aborted)
+        throw new Error(
+          "요청 시간을 초과했습니다 · 첫 요청은 모델을 불러오느라 오래 걸릴 수 있으니 잠시 후 다시 시도하세요",
+        );
+      throw new Error(
+        `모델 서버에 연결하지 못했습니다: ${describeUnreachable(error)} · ${UNREACHABLE_HINT}`,
+      );
     }
     if (!response.ok)
       throw new Error(`모델 서버 오류 HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
@@ -234,7 +249,9 @@ export async function probeCompiler(
       });
     } catch (error) {
       if (controller.signal.aborted) throw new Error("연결 시간을 초과했습니다");
-      throw new Error(`서버에 연결하지 못했습니다: ${describeError(error)}`);
+      throw new Error(
+        `서버에 연결하지 못했습니다: ${describeUnreachable(error)} · ${UNREACHABLE_HINT}`,
+      );
     }
     if (!response.ok)
       throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);

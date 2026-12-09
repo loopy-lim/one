@@ -7,6 +7,8 @@
     ".": "./src/index.ts",
     "./contract": "./src/contract.ts",
     "./compiler": "./src/compiler.ts",
+    "./github": "./src/github.ts",
+    "./sources": "./src/sources.ts",
     "./tauri": "./src/tauri.ts",
     "./react-native": "./src/react-native.ts",
     "./bun": "./src/bun.ts"

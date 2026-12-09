@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { runCompilerGrowth } from "../src/compiler";
 import type { CompilerPayload } from "../src/contract";
 import { createBunOneClient, disposeBunOneClient } from "../src/bun";
+import { syncGithub } from "../src/sources";
 
 const tempDir = mkdtempSync(join(tmpdir(), "one-rustra-bridge-"));
 const dbPath = join(tempDir, "one.sqlite");
@@ -226,5 +227,64 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     expect(offline.detail).toContain("연결하지 못했습니다");
     expect(offline.state.lastRun?.outcome).toBe("failed");
     expect(offline.state.autoRunsToday).toBe(1);
+  });
+
+  test("switches a source to real data through the bridge and records the sync", async () => {
+    const before = await client.getSnapshot({});
+    expect(before.sourceSettings.map((item) => item.source)).toEqual([
+      "github",
+      "health_connect",
+      "healthkit",
+    ]);
+    const switched = await client.updateSourceSettings({
+      source: "github",
+      realData: true,
+      account: "loopy-lim",
+      token: "",
+      repos: ["one"],
+      syncDays: 30,
+      autoSync: true,
+    });
+    const github = switched.sources.filter((metric) => metric.key.startsWith("github."));
+    expect(github.map((metric) => metric.sampleCount)).toEqual([0, 0]);
+    expect(switched.sourceSettings[0]).toMatchObject({ realData: true, account: "loopy-lim" });
+
+    const day = "2026-12-08";
+    const record = `github:commits:loopy-lim/one:${day}`;
+    const sync = await syncGithub(client, switched.sourceSettings[0], {
+      dayOf: (iso) => iso.slice(0, 10),
+      fetch: async (input) => {
+        const url = new URL(input);
+        const body = url.pathname.endsWith("/commits")
+          ? [{ commit: { author: { date: `${day}T02:00:00Z` } } }]
+          : [];
+        return new Response(JSON.stringify(body), { status: 200 });
+      },
+    });
+    expect(sync.outcome).toBe("accepted");
+    expect(sync.snapshot?.sources.find((metric) => metric.key === "github.commits.daily")).toMatchObject({
+      connected: true,
+      sampleCount: 30,
+      sampleDays: 30,
+    });
+    expect(sync.snapshot?.sourceSettings[0]).toMatchObject({
+      lastSyncDetail: "1개 저장소 · 30일 · 기록 60건",
+    });
+    const stored = await client.ingestSamples(
+      {
+        samples: [
+          {
+            id: record,
+            metricKey: "github.commits.daily",
+            timestamp: day,
+            value: 9,
+            dimensions: { repo: "one" },
+            sourceRecordId: record,
+          },
+        ],
+        runTriggers: false,
+      },
+    );
+    expect(stored.sources.find((metric) => metric.key === "github.commits.daily")?.sampleCount).toBe(30);
   });
 });

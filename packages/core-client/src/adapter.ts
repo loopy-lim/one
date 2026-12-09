@@ -5,8 +5,10 @@ import type {
   NormalizedMetricSample,
   OneEngineClient,
   RecordCompilerRunInput,
+  RecordSourceSyncInput,
   SubmitCompiledOutput,
   UpdateCompilerSettingsInput,
+  UpdateSourceSettingsInput,
 } from "./contract";
 
 export interface GeneratedRustraModule {
@@ -43,6 +45,8 @@ export interface GeneratedRustraModule {
   getCompilerState(input: Record<string, unknown>): Promise<CompilerState>;
   updateCompilerSettings(input: UpdateCompilerSettingsInput): Promise<CompilerState>;
   recordCompilerRun(input: RecordCompilerRunInput): Promise<CompilerState>;
+  updateSourceSettings(input: UpdateSourceSettingsInput): Promise<AppSnapshot>;
+  recordSourceSync(input: RecordSourceSyncInput): Promise<AppSnapshot>;
 }
 
 export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
@@ -116,6 +120,14 @@ export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
     async recordCompilerRun(input) {
       await ready();
       return mod.recordCompilerRun(input);
+    },
+    async updateSourceSettings(input) {
+      await ready();
+      return mod.updateSourceSettings(input);
+    },
+    async recordSourceSync(input) {
+      await ready();
+      return mod.recordSourceSync(input);
     },
   };
 }
