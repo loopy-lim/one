@@ -5,6 +5,8 @@ import type { UnikitColorScheme } from "@unikit-bridge/ui";
 import { View } from "@unikit-bridge/ui/primitives";
 import { OneApp } from "@one/app-ui";
 import { createReactNativeOneClient } from "@one/core-client/react-native";
+import { healthConnectConnector } from "./health/healthConnect";
+import { githubClientId } from "./appConfig";
 
 function MobileShell() {
   const client = useMemo(() => createReactNativeOneClient(), []);
@@ -30,6 +32,8 @@ function MobileShell() {
         platformKind="mobile"
         defaultColorScheme={initialScheme}
         onColorSchemeChange={setScheme}
+        healthConnect={healthConnectConnector}
+        githubClientId={githubClientId}
       />
     </View>
   );

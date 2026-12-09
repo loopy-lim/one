@@ -41,5 +41,13 @@
     "@react-native/typescript-config": "0.87.1",
     "@types/react": "~19.3.0",
     "typescript": "~5.9.3"
+  },
+  "codegenConfig": {
+    "name": "OneHealthConnectSpec",
+    "type": "modules",
+    "jsSrcsDir": "health",
+    "android": {
+      "javaPackageName": "kr.ll3.one.health"
+    }
   }
 }

@@ -1,3 +1,6 @@
 <resources>
   <string name="app_name">One</string>
+  <string name="health_connect_rationale_title">Health Connect 데이터 사용 안내</string>
+  <string name="health_connect_rationale_body">One은(는) 성장 대시보드 위젯을 채우기 위해 Health Connect에서 아래 기록만 읽습니다.\n\n· 걸음 수 — 하루 걸음 합계\n· 수면 세션 — 하루 수면 시간 합계\n\nOne은 하루 단위 합계를 이 기기에 저장합니다. 원시 기록은 보관하지 않으며 Health Connect에 쓰지 않습니다.\n\n성장 컴파일러를 실행하거나 자동 성장을 켜면 최근 값, 평균 등 요약 통계를 설정한 모델 서버로 보냅니다. 원시 기록은 보내지 않습니다.\n\n언제든지 Health Connect 설정에서 One의 권한을 철회할 수 있습니다.</string>
+  <string name="health_connect_rationale_confirm">확인</string>
 </resources>

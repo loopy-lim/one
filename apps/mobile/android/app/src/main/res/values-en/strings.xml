@@ -1,0 +1,5 @@
+<resources>
+  <string name="health_connect_rationale_title">How One uses Health Connect data</string>
+  <string name="health_connect_rationale_body">One reads only the records below to fill your dashboard widgets.\n\n· Steps — your daily step total\n· Sleep sessions — your daily sleep duration\n\nOne stores daily totals on this device. It does not keep raw records or write anything back to Health Connect.\n\nIf you run the Growth Compiler or turn on automatic growth, summary statistics such as recent values and averages are sent to your configured model server. Raw records are not sent.\n\nYou can revoke One\'s access at any time in Health Connect settings.</string>
+  <string name="health_connect_rationale_confirm">Done</string>
+</resources>
