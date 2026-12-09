@@ -1,3 +1,4 @@
+use one_core::COMMITS;
 use one_core::one_package;
 use one_core::types::*;
 
@@ -17,7 +18,7 @@ fn json_snapshot(
     json(package, name, input)
 }
 
-const COMMANDS: [&str; 17] = [
+const COMMANDS: [&str; 19] = [
     "applyUserPolicy",
     "confirmArtifact",
     "connectSource",
@@ -29,12 +30,14 @@ const COMMANDS: [&str; 17] = [
     "ingestSamples",
     "initStore",
     "recordCompilerRun",
+    "recordSourceSync",
     "removeUserPolicy",
     "reorderPinned",
     "rollbackArtifact",
     "simulateGrowthEvent",
     "submitCompiledArtifact",
     "updateCompilerSettings",
+    "updateSourceSettings",
 ];
 
 #[test]
@@ -164,4 +167,93 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
         .unwrap();
     let snapshot: AppSnapshot = serde_json::from_value(error).unwrap();
     assert_eq!(snapshot.pinned.len(), 1);
+
+    let snapshot = json_snapshot(
+        &package,
+        "updateSourceSettings",
+        serde_json::json!({
+            "source": "github",
+            "realData": true,
+            "account": " loopy-lim ",
+            "token": " ghp_test ",
+            "repos": ["/One/", "one", " leftcar ", ""],
+            "syncDays": 400,
+            "autoSync": true,
+        }),
+    );
+    let settings = &snapshot.source_settings[0];
+    assert_eq!(settings.source, "github");
+    assert!(settings.real_data);
+    assert_eq!(settings.account, "loopy-lim");
+    assert_eq!(settings.token, "ghp_test");
+    assert_eq!(settings.repos, ["One", "leftcar"]);
+    assert_eq!(settings.sync_days, 90);
+    assert!(settings.auto_sync);
+    assert!(settings.last_sync_at.is_none());
+    assert_eq!(snapshot.source_settings.len(), 3);
+    assert!(!snapshot.source_settings[1].real_data);
+    let commits = snapshot
+        .sources
+        .iter()
+        .find(|metric| metric.key == COMMITS)
+        .unwrap();
+    assert_eq!(commits.sample_count, 0, "seeded samples are dropped");
+
+    let snapshot = json_snapshot(
+        &package,
+        "connectSource",
+        serde_json::json!({ "source": "github", "seedDays": 0 }),
+    );
+    assert!(snapshot.sources[0].connected);
+    assert_eq!(snapshot.sources[0].sample_count, 0);
+
+    let record = "github:commits:loopy-lim/one:2026-12-06";
+    let snapshot = json_snapshot(
+        &package,
+        "ingestSamples",
+        serde_json::json!({
+            "samples": [{
+                "id": record,
+                "metricKey": COMMITS,
+                "timestamp": "2026-12-06",
+                "value": 3.0,
+                "dimensions": { "repo": "one" },
+                "sourceRecordId": record,
+            }],
+            "runTriggers": true,
+        }),
+    );
+    assert_eq!(snapshot.sources[0].sample_count, 1);
+
+    let snapshot = json_snapshot(
+        &package,
+        "recordSourceSync",
+        serde_json::json!({ "source": "github", "outcome": "accepted", "detail": " 2 repos " }),
+    );
+    let settings = &snapshot.source_settings[0];
+    assert!(settings.last_sync_at.is_some());
+    assert_eq!(settings.last_sync_detail.as_deref(), Some("2 repos"));
+
+    let error = package
+        .invoke_json(
+            "updateSourceSettings",
+            serde_json::json!({
+                "source": "github",
+                "realData": true,
+                "account": "  ",
+                "token": "",
+                "repos": [],
+                "syncDays": 30,
+                "autoSync": true,
+            }),
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "command.invalid_args");
+    let error = package
+        .invoke_json(
+            "recordSourceSync",
+            serde_json::json!({ "source": "github", "outcome": "maybe", "detail": "" }),
+        )
+        .unwrap_err();
+    assert_eq!(error.code(), "command.invalid_args");
 }

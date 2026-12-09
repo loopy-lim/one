@@ -9,7 +9,7 @@ use crate::domain::{TriggerKind, catalog_seed};
 use crate::stats::parse_day;
 use crate::types::{
     CompilerRun, CompilerSettings, GrowthArtifact, MetricCatalogItem, NormalizedMetricSample,
-    UserPolicyRule,
+    SourceSettings, UserPolicyRule,
 };
 
 const SCHEMA: &str = "
@@ -91,6 +91,18 @@ CREATE TABLE IF NOT EXISTS compiler_runs (
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS compiler_runs_trigger_day ON compiler_runs(trigger_kind, day);
+CREATE TABLE IF NOT EXISTS source_settings (
+    source TEXT PRIMARY KEY,
+    real_data INTEGER NOT NULL DEFAULT 0,
+    account TEXT NOT NULL,
+    token TEXT NOT NULL,
+    repos TEXT NOT NULL,
+    sync_days INTEGER NOT NULL,
+    auto_sync INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL,
+    last_sync_at TEXT,
+    last_sync_detail TEXT
+);
 ";
 
 pub(crate) struct SampleRow {
@@ -684,6 +696,62 @@ impl Store {
         Ok(())
     }
 
+    pub(crate) fn source_settings(&self, source: &str) -> Result<Option<SourceSettings>> {
+        self.conn
+            .query_row(
+                "SELECT source, real_data, account, token, repos, sync_days, auto_sync,
+                        updated_at, last_sync_at, last_sync_detail
+                 FROM source_settings WHERE source = ?1",
+                params![source],
+                source_settings_from_row,
+            )
+            .optional()
+            .map_err(sql)
+    }
+
+    pub(crate) fn save_source_settings(&self, settings: &SourceSettings) -> Result<()> {
+        self.conn
+            .execute(
+                "INSERT OR REPLACE INTO source_settings (
+                    source, real_data, account, token, repos, sync_days, auto_sync,
+                    updated_at, last_sync_at, last_sync_detail
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    settings.source,
+                    settings.real_data,
+                    settings.account,
+                    settings.token,
+                    encode(&settings.repos)?,
+                    settings.sync_days,
+                    settings.auto_sync,
+                    settings.updated_at,
+                    settings.last_sync_at,
+                    settings.last_sync_detail,
+                ],
+            )
+            .map_err(sql)?;
+        Ok(())
+    }
+
+    pub(crate) fn delete_samples(&self, keys: &[&str], seeded: bool) -> Result<()> {
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let placeholders = (1..=keys.len())
+            .map(|index| format!("?{index}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let pattern = if seeded { "LIKE" } else { "NOT LIKE" };
+        let statement = format!(
+            "DELETE FROM metric_samples
+             WHERE metric_key IN ({placeholders}) AND id {pattern} 'seed:%'"
+        );
+        self.conn
+            .execute(&statement, rusqlite::params_from_iter(keys))
+            .map_err(sql)?;
+        Ok(())
+    }
+
     pub(crate) fn add_compiler_run(&self, run: &CompilerRun, day: NaiveDate) -> Result<()> {
         self.conn
             .execute(
@@ -833,6 +901,21 @@ fn compiler_settings_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Compi
         model: row.get(3)?,
         auto_grow: row.get::<_, i64>(4)? != 0,
         updated_at: row.get(5)?,
+    })
+}
+
+fn source_settings_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SourceSettings> {
+    Ok(SourceSettings {
+        source: row.get(0)?,
+        real_data: row.get::<_, i64>(1)? != 0,
+        account: row.get(2)?,
+        token: row.get(3)?,
+        repos: decode_json(&row.get::<_, String>(4)?)?,
+        sync_days: u32::try_from(row.get::<_, i64>(5)?).unwrap_or(30),
+        auto_sync: row.get::<_, i64>(6)? != 0,
+        updated_at: row.get(7)?,
+        last_sync_at: row.get(8)?,
+        last_sync_detail: row.get(9)?,
     })
 }
 

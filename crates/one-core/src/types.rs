@@ -336,6 +336,7 @@ pub struct AppSnapshot {
     pub last_triggers: Vec<TriggerEvaluation>,
     pub budget: NotificationBudgetStatus,
     pub evolution_stage: u32,
+    pub source_settings: Vec<SourceSettings>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -382,6 +383,41 @@ pub struct UpdateCompilerSettingsInput {
 #[serde(rename_all = "camelCase")]
 pub struct RecordCompilerRunInput {
     pub trigger: String,
+    pub outcome: String,
+    pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceSettings {
+    pub source: String,
+    pub real_data: bool,
+    pub account: String,
+    pub token: String,
+    pub repos: Vec<String>,
+    pub sync_days: u32,
+    pub auto_sync: bool,
+    pub updated_at: String,
+    pub last_sync_at: Option<String>,
+    pub last_sync_detail: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateSourceSettingsInput {
+    pub source: String,
+    pub real_data: bool,
+    pub account: String,
+    pub token: String,
+    pub repos: Vec<String>,
+    pub sync_days: u32,
+    pub auto_sync: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordSourceSyncInput {
+    pub source: String,
     pub outcome: String,
     pub detail: String,
 }

@@ -20,7 +20,7 @@ fn export_schema_writes_the_full_contract_as_valid_json() {
     assert_eq!(schema["schemaVersion"], 1);
     assert_eq!(schema["fieldOrder"], "declaration");
     let commands = schema["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 17);
+    assert_eq!(commands.len(), 19);
 
     let init = command(&schema, "initStore");
     assert_eq!(init["inputType"], "InitStoreInput");
@@ -100,6 +100,31 @@ fn export_schema_writes_the_full_contract_as_valid_json() {
             .is_none(),
         "no recursive nodes"
     );
+
+    assert_eq!(
+        snapshot["properties"]["sourceSettings"],
+        serde_json::json!({ "type": "array", "items": { "$ref": "#/definitions/SourceSettings" } })
+    );
+    let source = &definitions["SourceSettings"]["properties"];
+    assert_eq!(source["realData"], serde_json::json!({ "type": "boolean" }));
+    assert_eq!(source["syncDays"]["format"], "uint32");
+    assert_eq!(
+        source["repos"],
+        serde_json::json!({ "type": "array", "items": { "type": "string" } })
+    );
+    assert_eq!(
+        source["lastSyncDetail"],
+        serde_json::json!({ "type": ["string", "null"] })
+    );
+    let update = command(&schema, "updateSourceSettings");
+    assert_eq!(update["inputType"], "UpdateSourceSettingsInput");
+    assert_eq!(update["outputType"], "AppSnapshot");
+    let record = command(&schema, "recordSourceSync");
+    assert_eq!(record["inputType"], "RecordSourceSyncInput");
+    assert_eq!(
+        record["inputSchema"]["required"],
+        serde_json::json!(["detail", "outcome", "source"])
+    );
 }
 
 #[test]
@@ -127,6 +152,12 @@ fn generated_types_render_without_unknown_fallbacks() {
             .types_ts
             .contains("export type SubmitCompiledOutput = {")
     );
+    assert!(
+        generated
+            .types_ts
+            .contains("sourceSettings: SourceSettings[];")
+    );
+    assert!(generated.types_ts.contains("lastSyncAt?: string | null;"));
     let unknown_lines: Vec<&str> = generated
         .types_ts
         .lines()

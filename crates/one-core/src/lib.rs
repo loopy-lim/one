@@ -5,6 +5,7 @@ pub mod engine;
 mod hash;
 mod runtime;
 mod seeds;
+mod source_settings;
 mod stats;
 mod store;
 mod templates;
@@ -22,9 +23,9 @@ use crate::engine::Engine;
 use crate::types::{
     AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, CompilerState,
     ConnectSourceInput, DisconnectSourceInput, DismissArtifactInput, EmptyInput,
-    IngestSamplesInput, InitStoreInput, RecordCompilerRunInput, RemoveUserPolicyInput,
-    ReorderPinnedInput, SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput,
-    UpdateCompilerSettingsInput,
+    IngestSamplesInput, InitStoreInput, RecordCompilerRunInput, RecordSourceSyncInput,
+    RemoveUserPolicyInput, ReorderPinnedInput, SimulateGrowthEventInput, SubmitCompiledInput,
+    SubmitCompiledOutput, UpdateCompilerSettingsInput, UpdateSourceSettingsInput,
 };
 
 enum EngineSlot {
@@ -175,6 +176,22 @@ pub fn record_compiler_run(input: RecordCompilerRunInput) -> Result<CompilerStat
     with_engine(|engine| engine.record_compiler_run(&input))
 }
 
+#[command]
+pub fn update_source_settings(input: UpdateSourceSettingsInput) -> Result<AppSnapshot> {
+    with_engine(|engine| {
+        engine.update_source_settings(&input)?;
+        engine.snapshot()
+    })
+}
+
+#[command]
+pub fn record_source_sync(input: RecordSourceSyncInput) -> Result<AppSnapshot> {
+    with_engine(|engine| {
+        engine.record_source_sync(&input)?;
+        engine.snapshot()
+    })
+}
+
 static PACKAGE: OnceLock<Package> = OnceLock::new();
 
 pub fn one_package() -> Package {
@@ -198,7 +215,9 @@ pub fn one_package() -> Package {
                 submit_compiled_artifact,
                 get_compiler_state,
                 update_compiler_settings,
-                record_compiler_run
+                record_compiler_run,
+                update_source_settings,
+                record_source_sync
             )
             .build();
             package.register_ffi_with_default(FfiFormat::Json);

@@ -133,6 +133,7 @@ impl Engine {
         self.store
             .set_connected(source.metric_keys(), source.as_str(), &today.to_string())?;
         if seed_days > 0 {
+            self.store.delete_samples(source.metric_keys(), false)?;
             let samples = seeds::seed_samples(source, today, seed_days);
             self.ingest_samples(&samples, false)?;
         }
@@ -416,7 +417,7 @@ const WEEKLY_LIMIT_REASON: &str = "주간 자동 제안 한도 도달";
 const COOLDOWN_REASON: &str = "쿨다운 중";
 const DAILY_LIMIT_REASON: &str = "일일 알림 한도 도달";
 
-fn parse_source(source: &str) -> Result<Source> {
+pub(crate) fn parse_source(source: &str) -> Result<Source> {
     Source::parse(source).ok_or_else(|| invalid(format!("unknown source '{source}'")))
 }
 

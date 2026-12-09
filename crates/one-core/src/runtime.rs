@@ -468,6 +468,7 @@ impl Engine {
             last_triggers: self.last_triggers.clone(),
             budget: self.budget()?,
             evolution_stage: self.evolution_stage()?,
+            source_settings: self.all_source_settings()?,
         })
     }
 
