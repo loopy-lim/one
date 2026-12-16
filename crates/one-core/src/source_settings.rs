@@ -40,7 +40,8 @@ impl Engine {
             )));
         }
         let before = self.source_settings(source)?;
-        let keeps_sync_history = input.real_data || !before.real_data;
+        let changed_usage_key = source == Source::Usage && before.token != input.token.trim();
+        let keeps_sync_history = !changed_usage_key && (input.real_data || !before.real_data);
         let settings = SourceSettings {
             source: source.as_str().to_string(),
             real_data: input.real_data,
@@ -54,6 +55,9 @@ impl Engine {
             last_sync_detail: before.last_sync_detail.filter(|_| keeps_sync_history),
         };
         self.store.save_source_settings(&settings)?;
+        if changed_usage_key {
+            self.store.delete_samples(source.metric_keys(), false)?;
+        }
         if settings.real_data && !before.real_data {
             self.store.delete_samples(source.metric_keys(), true)?;
         }
@@ -84,10 +88,15 @@ impl Engine {
     }
 
     pub(crate) fn all_source_settings(&self) -> Result<Vec<SourceSettings>> {
-        [Source::Github, Source::HealthConnect, Source::HealthKit]
-            .into_iter()
-            .map(|source| self.source_settings(source))
-            .collect()
+        [
+            Source::Github,
+            Source::HealthConnect,
+            Source::HealthKit,
+            Source::Usage,
+        ]
+        .into_iter()
+        .map(|source| self.source_settings(source))
+        .collect()
     }
 }
 

@@ -98,9 +98,9 @@ describe("compiler status text", () => {
         state,
         snapshot,
       }),
-    ).toEqual({ title: "컴파일러의 제안이 등록 거부되었습니다.", description: "a\nb" });
+    ).toEqual({ title: "AI가 만든 위젯이 검증을 통과하지 못했습니다.", description: "a\nb" });
     expect(describeGrowth({ outcome: "failed", detail: "서버 없음", state })).toEqual({
-      title: "컴파일 요청에 실패했습니다.",
+      title: "AI에 위젯을 요청하지 못했습니다.",
       description: "서버 없음",
     });
   });

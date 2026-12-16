@@ -497,7 +497,11 @@ fn goal_target_policy_updates_progress_ring_target() {
     let snapshot = engine.snapshot().unwrap();
     let ring = support::only(&snapshot.auto_feed, "ProgressRing");
     assert_eq!(ring.hydrated_queries["q1"].target_value, Some(10000.0));
-    assert!(ring.hydrated_queries["q1"].summary.contains("목표 10000보"));
+    assert!(
+        ring.hydrated_queries["q1"]
+            .summary
+            .contains("목표 10000걸음")
+    );
     assert_eq!(snapshot.policies[0].summary, "걸음 목표 1만 보");
     let error = engine
         .apply_user_policy(&support::policy_input("goal_target", None))

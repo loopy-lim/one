@@ -21,13 +21,9 @@ import {
   Separator,
   toast,
 } from "@unikit-bridge/ui";
-import {
-  ArrowRightIcon,
-  Pressable,
-  Text,
-  View,
-  getViewport,
-} from "@unikit-bridge/ui/primitives";
+import { ArrowRightIcon, Pressable, Text, View, getViewport } from "@unikit-bridge/ui/primitives";
+import { rationaleLabel, unitLabel } from "@one/core-client/metricDisplay";
+import { recipeOf } from "./widgetChat";
 import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import { isWidgetPreview, pinnedLink, resolveQuery } from "../renderer/bindings";
 import { boardCellClass, boardColumns, boardSpans, primitiveLabel } from "../renderer/layout";
@@ -71,10 +67,10 @@ function PolicyControls({ item, engine }: ArtifactProps) {
           actionType: mode,
           relatedMetricKeys: item.artifact.queries.map((q) => q.metricKey),
           artifactId: item.artifact.id,
-          summary: isGoal ? `목표 ${target} ${query?.unit ?? ""}`.trim() : reason.trim(),
+          summary: isGoal ? `목표 ${target} ${unitLabel(query?.unit ?? "")}`.trim() : reason.trim(),
           parameters: isGoal ? { targetValue: target } : { reason: reason.trim() },
         }),
-      "정책을 저장했습니다.",
+      "규칙을 저장했습니다.",
     );
   return (
     <View className="gap-3 rounded-lg border border-border bg-muted p-3">
@@ -101,7 +97,9 @@ function PolicyControls({ item, engine }: ArtifactProps) {
         value={isGoal ? target : reason}
         onChangeText={isGoal ? setTarget : setReason}
         inputMode={isGoal ? "decimal" : "text"}
-        placeholder={isGoal ? `목표값 (${query?.unit ?? "수치"})` : "이번 기록을 예외로 볼 이유"}
+        placeholder={
+          isGoal ? `목표값 (${unitLabel(query?.unit ?? "수치")})` : "이번 기록을 예외로 볼 이유"
+        }
       />
       <Button
         size="sm"
@@ -110,7 +108,7 @@ function PolicyControls({ item, engine }: ArtifactProps) {
         disabled={!valid || engine.busy}
         onPress={apply}
       >
-        정책 저장
+        저장
       </Button>
     </View>
   );
@@ -121,7 +119,14 @@ function ArtifactCard({
   engine,
   feed = false,
   selected = false,
-}: ArtifactProps & { feed?: boolean; selected?: boolean }) {
+  onChat,
+  onVersions,
+}: ArtifactProps & {
+  feed?: boolean;
+  selected?: boolean;
+  onChat?: () => void;
+  onVersions?: () => void;
+}) {
   const [editPolicy, setEditPolicy] = useState(false);
   const { artifact } = item;
   const { client, busy, mutate } = engine;
@@ -143,7 +148,7 @@ function ArtifactCard({
           summary: action.summary,
           parameters,
         }),
-      "제안한 정책을 적용했습니다.",
+      "제안한 규칙을 적용했습니다.",
     );
   }
   const cardTone = feed
@@ -151,8 +156,7 @@ function ArtifactCard({
     : selected
       ? "flex-1 gap-4 border-primary bg-card py-5"
       : "flex-1 gap-4 border-border bg-card py-5";
-  const showMeta =
-    feed || selected || artifact.autoAddPolicy === "append_series" || artifact.version > 1;
+  const showMeta = feed || selected || artifact.autoAddPolicy === "append_series";
   return (
     <Card className={cardTone}>
       <CardHeader className="gap-1.5">
@@ -164,18 +168,20 @@ function ArtifactCard({
                   {patch ? "업그레이드 제안" : anomaly ? "이상 징후" : "새 제안"}
                 </Badge>
               )}
-              {selected && <Badge>위젯에서 열림</Badge>}
+              {selected && <Badge>선택한 위젯</Badge>}
               {artifact.autoAddPolicy === "append_series" && (
-                <Badge variant="secondary">실시간 · 자동 추가</Badge>
+                <Badge variant="secondary">실시간 갱신</Badge>
               )}
             </View>
-            {artifact.version > 1 && (
-              <Badge variant="outline">{`v${artifact.version}`}</Badge>
-            )}
           </View>
         )}
-        <CardTitle className="text-base font-semibold leading-snug">{artifact.title}</CardTitle>
-        {feed && <CardDescription>{artifact.rationale}</CardDescription>}
+        <View className="w-full flex-row items-center gap-2">
+          <CardTitle className="min-w-0 flex-1 text-base font-semibold leading-snug">
+            {artifact.title}
+          </CardTitle>
+          {artifact.version > 1 && <Badge variant="outline">{`v${artifact.version}`}</Badge>}
+        </View>
+        {feed && <CardDescription>{rationaleLabel(artifact.rationale)}</CardDescription>}
       </CardHeader>
       <CardContent className="gap-4">
         {feed && patch && (
@@ -202,23 +208,20 @@ function ArtifactCard({
           </View>
         )}
         <A2UIRenderer item={item} onApplyPolicy={busy ? undefined : applyAction} />
-        {!feed && item.canRollback && (
-          <View className="flex-row pt-1">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onPress={() =>
-                mutate(
-                  () => client.rollbackArtifact({ artifactId: artifact.id }),
-                  "이전 버전으로 되돌렸습니다.",
-                )
-              }
-            >
-              이전 버전 롤백
-            </Button>
+        {(onChat && recipeOf(item)) || (!feed && onVersions) ? (
+          <View className="flex-row flex-wrap gap-2 pt-1">
+            {onChat && recipeOf(item) && (
+              <Button size="sm" variant="outline" disabled={busy} onPress={onChat}>
+                대화로 수정
+              </Button>
+            )}
+            {!feed && onVersions && (
+              <Button size="sm" variant="ghost" disabled={busy} onPress={onVersions}>
+                버전 기록
+              </Button>
+            )}
           </View>
-        )}
+        ) : null}
         {feed && (
           <>
             <Separator />
@@ -229,11 +232,11 @@ function ArtifactCard({
                 onPress={() =>
                   mutate(
                     () => client.confirmArtifact({ artifactId: artifact.id }),
-                    "보드에 병합했습니다.",
+                    "보드에 추가했습니다.",
                   )
                 }
               >
-                보드에 병합
+                보드에 추가
               </Button>
               <Button
                 size="sm"
@@ -241,7 +244,7 @@ function ArtifactCard({
                 disabled={busy}
                 onPress={() => setEditPolicy(!editPolicy)}
               >
-                목표/예외 정책
+                목표 · 예외 설정
               </Button>
               <Button
                 size="sm"
@@ -254,7 +257,7 @@ function ArtifactCard({
                   )
                 }
               >
-                이 패턴 제안 끄기
+                이 제안 끄기
               </Button>
             </View>
             {editPolicy && <PolicyControls item={item} engine={engine} />}
@@ -265,11 +268,16 @@ function ArtifactCard({
   );
 }
 
-type SurfaceProps = { snapshot: AppSnapshot; engine: Engine; go: (tab: string) => void };
+type SurfaceProps = {
+  snapshot: AppSnapshot;
+  engine: Engine;
+  go: (tab: string, id?: string) => void;
+};
 
 export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { selected?: string }) {
   const [width, setWidth] = useState(() => getViewport().width);
   const active = snapshot.pinned.filter((item) => item.artifact.status === "active");
+  const hasSources = snapshot.sources.some((s) => s.connected);
   const ordered = selected
     ? [
         ...active.filter((x) => x.artifact.id === selected),
@@ -278,12 +286,24 @@ export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { sele
     : active;
   if (!active.length)
     return (
-      <EmptySurface
-        title="고정한 위젯이 없습니다"
-        description="소스를 연결한 뒤 인박스에서 보관할 제안을 보드에 병합하세요."
-        label={snapshot.autoFeed.length ? "인박스 열기" : "데이터 소스 연결"}
-        onPress={() => go(snapshot.autoFeed.length ? "feed" : "lab")}
-      />
+      <Empty className="border border-solid border-border bg-card">
+        <EmptyTitle>{hasSources ? "고정한 위젯이 없습니다" : "첫 위젯을 만들어 보세요"}</EmptyTitle>
+        <EmptyDescription>
+          {hasSources
+            ? "대화로 나만의 위젯을 만들거나, 인박스에 도착한 제안을 보드에 추가해 보세요."
+            : "GitHub, API 사용량, 건강 기록 중 하나를 연결하면 보드에 나만의 위젯을 모을 수 있어요."}
+        </EmptyDescription>
+        <View className="flex-row flex-wrap justify-center gap-2">
+          <Button onPress={() => go(hasSources ? "chat" : "lab")}>
+            {hasSources ? "대화로 위젯 만들기" : "데이터 연결하기"}
+          </Button>
+          {snapshot.autoFeed.length > 0 && (
+            <Button variant="outline" onPress={() => go("feed")}>
+              {`인박스 보기 (${snapshot.autoFeed.length})`}
+            </Button>
+          )}
+        </View>
+      </Empty>
     );
   const spans = boardSpans(ordered);
   return (
@@ -294,11 +314,14 @@ export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { sele
       className="-mx-2 flex-row flex-wrap"
     >
       {ordered.map((item, index) => (
-        <View
-          key={item.artifact.id}
-          className={boardCellClass(spans[index]!, boardColumns(width))}
-        >
-          <ArtifactCard item={item} engine={engine} selected={selected === item.artifact.id} />
+        <View key={item.artifact.id} className={boardCellClass(spans[index]!, boardColumns(width))}>
+          <ArtifactCard
+            item={item}
+            engine={engine}
+            selected={selected === item.artifact.id}
+            onChat={() => go("chat", item.artifact.id)}
+            onVersions={() => go("versions", item.artifact.id)}
+          />
         </View>
       ))}
     </View>
@@ -314,7 +337,7 @@ export function Feed({ snapshot, engine, go }: SurfaceProps) {
           <Text className="text-xs text-muted-foreground">{`주간 제안 ${budget.proposedThisWeek} / ${budget.weeklyProposalLimit}`}</Text>
           <Text className="text-xs text-muted-foreground">{`오늘 알림 ${budget.sentToday} / ${budget.dailyLimit}`}</Text>
         </View>
-        <Text className="text-xs text-muted-foreground">점선 카드는 미병합 드래프트</Text>
+        <Text className="text-xs text-muted-foreground">마음에 드는 제안을 보드에 추가하세요</Text>
       </View>
       {snapshot.autoFeed.length ? (
         snapshot.autoFeed.map((item) => (
@@ -327,9 +350,9 @@ export function Feed({ snapshot, engine, go }: SurfaceProps) {
         ))
       ) : (
         <EmptySurface
-          title="검토할 제안이 없습니다"
-          description="기록이 늘거나 새로운 패턴이 발견되면 점선 드래프트로 도착합니다."
-          label="소스 & 랩 열기"
+          title="확인할 새 제안이 없어요"
+          description="기록이 쌓이거나 새로운 패턴이 발견되면 이곳에 제안 카드가 도착합니다."
+          label="데이터 연결 확인"
           onPress={() => go("lab")}
         />
       )}
@@ -368,7 +391,10 @@ export function Widgets({
     if (!card) return;
     const id = item.artifact.id;
     try {
-      const message = await homeWidget.select(id, selected.includes(id) ? "" : JSON.stringify(card));
+      const message = await homeWidget.select(
+        id,
+        selected.includes(id) ? "" : JSON.stringify(card),
+      );
       setSelected(await homeWidget.selected());
       toast.success(message);
     } catch {
@@ -400,15 +426,15 @@ export function Widgets({
     <View className="flex-row flex-wrap gap-4">
       {homeWidget && (
         <Text className="w-full text-sm text-muted-foreground">
-          카드마다 별도의 홈 화면 위젯을 추가할 수 있습니다. GitHub 실제 연결에서 자동 동기화를 켜면
-          앱을 닫아도 갱신됩니다. 건강 기록은 앱에서 동기화한 값만 표시합니다.
+          카드마다 별도의 홈 화면 위젯을 추가할 수 있습니다. GitHub 또는 OpenRouter 연결에서 자동
+          동기화를 켜면 앱을 닫아도 갱신됩니다. 건강 기록은 앱에서 동기화한 값만 표시합니다.
         </Text>
       )}
       {previews.map((item) => {
         const id = pinnedLink(item.artifact, snapshot.pinned);
         const showing = selected.includes(item.artifact.id);
         return (
-          <View key={item.artifact.id} className="w-full max-w-xs gap-2">
+          <View key={item.artifact.id} className="w-full max-w-sm gap-2">
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`${item.artifact.title} 보드에서 열기`}
@@ -416,11 +442,13 @@ export function Widgets({
               onPress={() => openPinned(id)}
             >
               <Card className="gap-3 border-border bg-card py-4" pointerEvents="none">
-                <CardHeader className="gap-1">
+                <CardHeader className="flex-row items-center gap-2">
+                  <CardTitle className="min-w-0 flex-1 text-base leading-snug">
+                    {item.artifact.title}
+                  </CardTitle>
                   {item.artifact.version > 1 && (
                     <Badge variant="outline">{`v${item.artifact.version}`}</Badge>
                   )}
-                  <CardTitle className="text-base leading-snug">{item.artifact.title}</CardTitle>
                 </CardHeader>
                 <CardContent className="gap-3">
                   <A2UIRenderer item={item} osWidget />
@@ -439,9 +467,13 @@ export function Widgets({
                   {showing ? "홈 화면 표시 중지" : "홈 화면에 표시"}
                 </Button>
                 {showing && homeWidget.refresh && (
-                  <Button size="sm" variant="outline" disabled={!!refreshing}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={!!refreshing}
                     accessibilityLabel={`${item.artifact.title} 새로고침`}
-                    onPress={() => refresh(item.artifact.id)}>
+                    onPress={() => refresh(item.artifact.id)}
+                  >
                     {refreshing === item.artifact.id ? "갱신 중…" : "새로고침"}
                   </Button>
                 )}

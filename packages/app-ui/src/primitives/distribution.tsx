@@ -1,3 +1,4 @@
+import { amount, measurement, unitLabel } from "@one/core-client/metricDisplay";
 import { Badge } from "@unikit-bridge/ui";
 import { ChartCircle, ChartLine, ChartRect, ChartSurface } from "@unikit-bridge/ui/chart";
 import { Text, View } from "@unikit-bridge/ui/primitives";
@@ -23,15 +24,18 @@ export function ActivityHeatmap({ query, tier, width }: VisualProps) {
   const visible = records.filter((d) => weekOf(d.day) >= firstWeek);
   const weeks = weekOf(last) - firstWeek + 1;
   const { pitch, sideBySide } = heatmapLayout(tier, weeks, width);
-  const total = visible.reduce((sum, d) => sum + d.count, 0);
-  const range = `${dateOf(visible[0]!.day)} – ${dateOf(last)}`;
-  const caption = `${range} · 합계 ${number(total)} ${query.unit}`;
+  const total = query.currentValue;
+  const range = `${dateOf(records[0]!.day)} – ${dateOf(last)}`;
+  const visibleRange = visible.length < records.length ? ` · 달력은 최근 ${weeks}주` : "";
+  const caption = `${range} · ${measurement(total, query.unit)}${visibleRange}`;
   const calendar = (
     <View className="flex-row items-center gap-2">
       <View style={{ height: pitch * 7 }}>
         {weekdaySlots.map((label, row) => (
           <View key={row} className="justify-center" style={{ height: pitch }}>
-            {label ? <Text className="text-xs leading-none text-muted-foreground">{label}</Text> : null}
+            {label ? (
+              <Text className="text-xs leading-none text-muted-foreground">{label}</Text>
+            ) : null}
           </View>
         ))}
       </View>
@@ -59,11 +63,17 @@ export function ActivityHeatmap({ query, tier, width }: VisualProps) {
         <View className="flex-1 gap-1">
           <View className="flex-row flex-wrap items-baseline gap-1.5">
             <Text className="text-4xl font-bold tracking-tight text-foreground">
-              {number(total)}
+              {amount(total, query.unit)}
+              {query.unit === "%" ? "%" : ""}
             </Text>
-            <Text className="text-sm text-muted-foreground">{query.unit}</Text>
+            {query.unit !== "%" && (
+              <Text className="text-sm text-muted-foreground">{unitLabel(query.unit)}</Text>
+            )}
           </View>
-          <Text className="text-xs text-muted-foreground">{range}</Text>
+          <Text className="text-xs text-muted-foreground">
+            {range}
+            {visibleRange}
+          </Text>
         </View>
         {calendar}
       </View>
@@ -99,7 +109,7 @@ export function CorrelationScatter({ query, tier, width }: VisualProps) {
   return (
     <View className="gap-2">
       <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <Badge variant="outline">{`Pearson r · ${query.pearsonR?.toFixed(2) ?? "계산 불가"}`}</Badge>
+        <Badge variant="outline">{`상관계수 · ${query.pearsonR?.toFixed(2) ?? "계산 불가"}`}</Badge>
         <Text className="text-xs text-muted-foreground">{`Y ${number(minY)}–${number(maxY)} · X ${number(minX)}–${number(maxX)}`}</Text>
       </View>
       <ChartSurface

@@ -18,6 +18,8 @@ const handlers: Record<string, (input: unknown) => Promise<unknown>> = {
     client.simulateGrowthEvent(input as Parameters<OneEngineClient["simulateGrowthEvent"]>[0]),
   confirmArtifact: (input) =>
     client.confirmArtifact(input as Parameters<OneEngineClient["confirmArtifact"]>[0]),
+  versionHistory: (input) => client.versionHistory(input as Parameters<OneEngineClient["versionHistory"]>[0]),
+  restoreVersion: (input) => client.restoreVersion(input as Parameters<OneEngineClient["restoreVersion"]>[0]),
   rollbackArtifact: (input) =>
     client.rollbackArtifact(input as Parameters<OneEngineClient["rollbackArtifact"]>[0]),
   dismissArtifact: (input) =>
@@ -29,6 +31,7 @@ const handlers: Record<string, (input: unknown) => Promise<unknown>> = {
   removeUserPolicy: (input) =>
     client.removeUserPolicy(input as Parameters<OneEngineClient["removeUserPolicy"]>[0]),
   getCompilerPayload: (input) => client.getCompilerPayload(input as Record<string, never>),
+  widgetChat: (input) => client.widgetChat(input as Parameters<OneEngineClient["widgetChat"]>[0]),
   submitCompiledArtifact: (input) =>
     client.submitCompiledArtifact(
       input as Parameters<OneEngineClient["submitCompiledArtifact"]>[0],

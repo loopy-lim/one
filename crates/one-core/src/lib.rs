@@ -25,9 +25,10 @@ use crate::types::{
     AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, CompilerState,
     ConnectSourceInput, DisconnectSourceInput, DismissArtifactInput, EmptyInput,
     IngestSamplesInput, InitStoreInput, RecordCompilerRunInput, RecordSourceSyncInput,
-    RemoveUserPolicyInput, ReorderPinnedInput, SignalModeInput, SimulateGrowthEventInput,
-    SubmitCompiledInput, SubmitCompiledOutput, UpdateCompilerSettingsInput,
-    UpdateSourceSettingsInput,
+    RemoveUserPolicyInput, ReorderPinnedInput, RestoreVersionInput, SignalModeInput,
+    SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput,
+    UpdateCompilerSettingsInput, UpdateSourceSettingsInput, VersionHistory, WidgetChatInput,
+    WidgetChatOutput,
 };
 
 enum EngineSlot {
@@ -114,6 +115,19 @@ pub fn confirm_artifact(input: ArtifactIdInput) -> Result<AppSnapshot> {
 }
 
 #[command]
+pub fn version_history(input: ArtifactIdInput) -> Result<VersionHistory> {
+    with_engine(|engine| engine.version_history(&input.artifact_id))
+}
+
+#[command]
+pub fn restore_version(input: RestoreVersionInput) -> Result<AppSnapshot> {
+    with_engine(|engine| {
+        engine.restore_version(&input.artifact_id, &input.version_id)?;
+        engine.snapshot()
+    })
+}
+
+#[command]
 pub fn rollback_artifact(input: ArtifactIdInput) -> Result<AppSnapshot> {
     with_engine(|engine| {
         engine.rollback_artifact(&input.artifact_id)?;
@@ -156,6 +170,15 @@ pub fn remove_user_policy(input: RemoveUserPolicyInput) -> Result<AppSnapshot> {
 #[command]
 pub fn get_compiler_payload(_: EmptyInput) -> Result<CompilerPayload> {
     with_engine(|engine| engine.get_compiler_payload())
+}
+
+#[command]
+pub fn widget_chat(input: WidgetChatInput) -> Result<WidgetChatOutput> {
+    with_engine(|engine| {
+        engine
+            .widget_chat(input)
+            .map(|item| WidgetChatOutput { item })
+    })
 }
 
 #[command]
@@ -223,6 +246,9 @@ pub fn one_package() -> Package {
                 remove_user_policy,
                 get_compiler_payload,
                 submit_compiled_artifact,
+                widget_chat,
+                version_history,
+                restore_version,
                 get_compiler_state,
                 update_compiler_settings,
                 record_compiler_run,

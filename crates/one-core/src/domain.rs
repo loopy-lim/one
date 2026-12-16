@@ -4,6 +4,8 @@ pub const COMMITS: &str = "github.commits.daily";
 pub const PRS: &str = "github.prs.merged";
 pub const SLEEP: &str = "health.sleep.duration";
 pub const STEPS: &str = "health.steps.daily";
+pub const API_COST: &str = "usage.api.cost.daily";
+pub const QUOTA_LEFT: &str = "usage.ai.quota.remaining";
 
 pub(crate) const DAILY_ALERT_LIMIT: u32 = 3;
 pub(crate) const WEEKLY_PROPOSAL_LIMIT: u32 = 3;
@@ -215,6 +217,7 @@ pub(crate) enum Source {
     Github,
     HealthConnect,
     HealthKit,
+    Usage,
 }
 
 impl Source {
@@ -223,6 +226,7 @@ impl Source {
             "github" => Some(Self::Github),
             "health_connect" => Some(Self::HealthConnect),
             "healthkit" => Some(Self::HealthKit),
+            "usage" => Some(Self::Usage),
             _ => None,
         }
     }
@@ -232,6 +236,7 @@ impl Source {
             Self::Github => "github",
             Self::HealthConnect => "health_connect",
             Self::HealthKit => "healthkit",
+            Self::Usage => "usage",
         }
     }
 
@@ -240,6 +245,7 @@ impl Source {
             Self::Github => "GitHub",
             Self::HealthConnect => "Health Connect",
             Self::HealthKit => "HealthKit",
+            Self::Usage => "API 사용량",
         }
     }
 
@@ -247,6 +253,7 @@ impl Source {
         match self {
             Self::Github => &[COMMITS, PRS],
             Self::HealthConnect | Self::HealthKit => &[SLEEP, STEPS],
+            Self::Usage => &[API_COST, QUOTA_LEFT],
         }
     }
 }
@@ -263,7 +270,29 @@ struct SeedMetric {
     recommended_primitives: &'static [&'static str],
 }
 
-const SEED_METRICS: [SeedMetric; 4] = [
+const SEED_METRICS: [SeedMetric; 6] = [
+    SeedMetric {
+        key: API_COST,
+        domain: "finance",
+        source: "usage",
+        display_name: "일일 API 비용",
+        kind: "gauge",
+        unit: "USD",
+        default_aggregation: "latest",
+        dimensions: &[],
+        recommended_primitives: &["MetricStatCard", "TrendAgainstBaseline"],
+    },
+    SeedMetric {
+        key: QUOTA_LEFT,
+        domain: "finance",
+        source: "usage",
+        display_name: "AI 한도 잔여율",
+        kind: "gauge",
+        unit: "%",
+        default_aggregation: "latest",
+        dimensions: &[],
+        recommended_primitives: &["ProgressRing", "MetricStatCard"],
+    },
     SeedMetric {
         key: COMMITS,
         domain: "dev",
@@ -345,15 +374,14 @@ pub(crate) fn unit_label(unit: &str) -> &str {
         "commits" => "커밋",
         "prs" => "PR",
         "hours" => "시간",
-        "steps" => "보",
+        "steps" => "걸음",
         other => other,
     }
 }
 
 pub(crate) fn format_value(value: f64) -> String {
-    if (value - value.round()).abs() < 0.05 {
-        format!("{value:.0}")
-    } else {
-        format!("{value:.1}")
-    }
+    format!("{value:.2}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
 }

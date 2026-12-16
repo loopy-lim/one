@@ -2,6 +2,7 @@ import type {
   AppSnapshot,
   CompilerPayload,
   CompilerState,
+  HydratedArtifact,
   NormalizedMetricSample,
   OneEngineClient,
   RecordCompilerRunInput,
@@ -26,6 +27,8 @@ export interface GeneratedRustraModule {
   }): Promise<AppSnapshot>;
   simulateGrowthEvent(input: { eventKind: string }): Promise<AppSnapshot>;
   confirmArtifact(input: { artifactId: string }): Promise<AppSnapshot>;
+  versionHistory: OneEngineClient["versionHistory"];
+  restoreVersion: OneEngineClient["restoreVersion"];
   rollbackArtifact(input: { artifactId: string }): Promise<AppSnapshot>;
   dismissArtifact(input: {
     artifactId: string;
@@ -41,6 +44,7 @@ export interface GeneratedRustraModule {
   }): Promise<AppSnapshot>;
   removeUserPolicy(input: { policyId: string }): Promise<AppSnapshot>;
   getCompilerPayload(input: Record<string, unknown>): Promise<CompilerPayload>;
+  widgetChat(input: { recipeJson: string; parentId: string; apply: boolean }): Promise<{ item: HydratedArtifact }>;
   submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
   getCompilerState(input: Record<string, unknown>): Promise<CompilerState>;
   updateCompilerSettings(input: UpdateCompilerSettingsInput): Promise<CompilerState>;
@@ -82,6 +86,14 @@ export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
       await ready();
       return mod.confirmArtifact(input);
     },
+    async versionHistory(input) {
+      await ready();
+      return mod.versionHistory(input);
+    },
+    async restoreVersion(input) {
+      await ready();
+      return mod.restoreVersion(input);
+    },
     async rollbackArtifact(input) {
       await ready();
       return mod.rollbackArtifact(input);
@@ -105,6 +117,10 @@ export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
     async getCompilerPayload(input) {
       await ready();
       return mod.getCompilerPayload(input);
+    },
+    async widgetChat(input) {
+      await ready();
+      return (await mod.widgetChat({ ...input, parentId: input.parentId ?? "" })).item;
     },
     async submitCompiledArtifact(input) {
       await ready();

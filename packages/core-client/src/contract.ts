@@ -141,6 +141,7 @@ export interface HydratedQueryResult {
   currentValue: number;
   previousValue: number;
   deltaPct: number;
+  hasComparison?: boolean;
   targetValue?: number | null;
   baselineValue?: number | null;
   zScore?: number | null;
@@ -313,6 +314,12 @@ export interface AppSnapshot {
   signalMode: string;
 }
 
+export interface WidgetChatInput {
+  recipeJson: string;
+  parentId: string | null;
+  apply: boolean;
+}
+
 export interface SubmitCompiledOutput {
   accepted: boolean;
   retried: boolean;
@@ -331,6 +338,8 @@ export interface OneEngineClient {
   }): Promise<AppSnapshot>;
   simulateGrowthEvent(input: { eventKind: string }): Promise<AppSnapshot>;
   confirmArtifact(input: { artifactId: string }): Promise<AppSnapshot>;
+  versionHistory(input: { artifactId: string }): Promise<{ versions: HydratedArtifact[] }>;
+  restoreVersion(input: { artifactId: string; versionId: string }): Promise<AppSnapshot>;
   rollbackArtifact(input: { artifactId: string }): Promise<AppSnapshot>;
   dismissArtifact(input: {
     artifactId: string;
@@ -346,6 +355,7 @@ export interface OneEngineClient {
   }): Promise<AppSnapshot>;
   removeUserPolicy(input: { policyId: string }): Promise<AppSnapshot>;
   getCompilerPayload(input: Record<string, never>): Promise<CompilerPayload>;
+  widgetChat(input: WidgetChatInput): Promise<HydratedArtifact>;
   submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
   getCompilerState(input: Record<string, never>): Promise<CompilerState>;
   updateCompilerSettings(input: UpdateCompilerSettingsInput): Promise<CompilerState>;

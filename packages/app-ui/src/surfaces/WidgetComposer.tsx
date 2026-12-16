@@ -1,164 +1,464 @@
 import { useState } from "react";
 import {
+  Badge,
   Button,
   Card,
   CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-  Field,
-  FieldLabel,
+  Empty,
+  EmptyDescription,
+  EmptyTitle,
+  Spinner,
   Textarea,
-  ToggleGroup,
-  ToggleGroupItem,
   toast,
 } from "@unikit-bridge/ui";
-import { Text } from "@unikit-bridge/ui/primitives";
-import { proposeWidget, widgetPrompt } from "@one/core-client/compiler";
+import { Text, View } from "@unikit-bridge/ui/primitives";
+import { requestChatCompletion } from "@one/core-client/compiler";
+import type { HydratedArtifact, MetricCatalogItem } from "@one/core-client/contract";
+import { designOf } from "@one/core-client/design";
+import { A2UIRenderer } from "../renderer/A2UIRenderer";
+import { CompilerSettingsCard } from "./CompilerSettings";
 import type { CompilerController } from "../useCompiler";
 import type { Engine } from "../useEngine";
+import { chatPrompt, localReply, parseReply, recipeOf, type Turn } from "./widgetChat";
+
+const EXAMPLE_BY_METRIC: Record<string, string> = {
+  "usage.api.cost.daily": "API 비용 한눈에 보기",
+  "usage.ai.quota.remaining": "AI 한도 링으로 보기",
+  "github.commits.daily": "최근 7일 커밋 요약",
+  "github.prs.merged": "병합된 PR 모아보기",
+  "health.steps.daily": "오늘 걸음 수 목표 링",
+  "health.sleep.duration": "최근 7일 수면 시간",
+};
+
+function isLightHex(hex: string | undefined): boolean {
+  if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return false;
+  const r = Number.parseInt(hex.slice(1, 3), 16);
+  const g = Number.parseInt(hex.slice(3, 5), 16);
+  const b = Number.parseInt(hex.slice(5, 7), 16);
+  return (r * 299 + g * 587 + b * 114) / 1000 > 140;
+}
+
+function buildSuggestions(sources: MetricCatalogItem[], item: HydratedArtifact | undefined): string[] {
+  if (!item) {
+    return sources
+      .filter((s) => s.connected)
+      .slice(0, 4)
+      .map((s) => EXAMPLE_BY_METRIC[s.key] ?? `${s.displayName} 위젯 만들기`);
+  }
+  const current = recipeOf(item);
+  if (!current) return ["최근 30일로 바꿔줘", "숫자 카드로 바꾸기"];
+  const chips: string[] = [];
+  if (current.chart === "stat" || current.chart === "ring") {
+    if (!current.canvas) chips.push("프리셋 디자인 입히기");
+    else if (isLightHex(current.canvas.background)) chips.push("어두운 테마로 바꾸기");
+    else chips.push("밝은 테마로 바꾸기");
+  }
+  chips.push(current.days === 30 ? "최근 7일로 보기" : "최근 30일로 바꿔줘");
+  if (current.chart === "stat") {
+    if (
+      current.metric === "usage.ai.quota.remaining" ||
+      current.metric === "health.steps.daily" ||
+      current.goal
+    ) {
+      chips.push("목표 링으로 바꾸기");
+    } else {
+      chips.push("활동 달력으로 보기");
+    }
+  } else {
+    chips.push("숫자 카드로 바꾸기");
+  }
+  return chips;
+}
 
 export function WidgetComposer({
   engine,
   compiler,
   go,
   sharePrompt,
+  parentId,
 }: {
   sharePrompt?: (message: string) => Promise<unknown>;
   engine: Engine;
   compiler: CompilerController;
-  go: (tab: string) => void;
+  go: (tab: string, id?: string) => void;
+  parentId?: string;
 }) {
-  const [mode, setMode] = useState("one");
+  const { snapshot, client } = engine;
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [draft, setDraft] = useState<{ item: HydratedArtifact; recipeJson: string }>();
   const [request, setRequest] = useState("");
+  const [external, setExternal] = useState(false);
+  const [history, setHistory] = useState(false);
+  const [configure, setConfigure] = useState(false);
   const [reply, setReply] = useState("");
+  const [pending, setPending] = useState("");
   const [error, setError] = useState("");
-  const sources = engine.snapshot?.sources ?? [];
+
+  const parent = snapshot?.pinned.find((x) => x.artifact.id === parentId);
+  const item = draft?.item ?? parent;
+  const sources = snapshot?.sources ?? [];
   const connected = sources.some((m) => m.connected);
-  const external = mode === "external";
   const settings = compiler.state?.ready ? compiler.state.settings : undefined;
-  const prompt = connected && request.trim() ? widgetPrompt(sources, request) : "";
-  const busy = engine.busy || compiler.running !== "idle";
+  const busy = !!pending || engine.busy || compiler.running !== "idle";
+  const text = request.trim();
+  const goals = Object.fromEntries(
+    (snapshot?.policies ?? [])
+      .filter((p) => p.actionType === "goal_target" && Number(p.parameters.targetValue) > 0)
+      .flatMap((p) => p.relatedMetricKeys.map((k) => [k, Number(p.parameters.targetValue)])),
+  );
+  const promptFor = (input: string) => chatPrompt(sources, item, turns, input);
 
   async function share() {
+    if (!text) return;
     try {
-      if (sharePrompt) await sharePrompt(prompt);
+      if (sharePrompt) await sharePrompt(promptFor(text));
       else {
-        await navigator.clipboard.writeText(prompt);
+        await navigator.clipboard.writeText(promptFor(text));
         toast.success("안내문을 복사했습니다.");
       }
     } catch {
-      toast.error("안내문을 직접 선택해 복사하세요.");
+      setError("공유하지 못했습니다. 다시 시도해 주세요.");
     }
   }
 
-  function submit() {
-    const input = external ? { reply } : settings && { prompt, settings };
-    if (!input) return;
+  async function send(override?: string) {
+    const promptText = (override ?? request).trim();
+    if (busy || !promptText) return;
+    setPending(promptText);
     setError("");
+    try {
+      const useLocal = !external && (!settings || /^배치\s*[:：]/.test(promptText));
+      const result = external
+        ? parseReply(reply)
+        : useLocal
+          ? localReply(sources, item, promptText, turns.at(-1), goals)
+          : parseReply(
+              await requestChatCompletion(settings!, [
+                { role: "user", content: promptFor(promptText) },
+              ]),
+            );
+      let answer = result.question ?? "";
+      if (result.recipeJson) {
+        const recipeJson = result.recipeJson;
+        const preview = await client.widgetChat({
+          recipeJson,
+          parentId: parentId ?? null,
+          apply: false,
+        });
+        setDraft({ item: preview, recipeJson });
+        answer = `${preview.artifact.title} · 최근 ${preview.artifact.queries[0]!.rangeDays}일 기준으로 미리보기를 만들었어요.`;
+      }
+      setHistory(false);
+      setTurns((prev) => [...prev, { request: promptText, answer }]);
+      if (!override) setRequest("");
+      setReply("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPending("");
+    }
+  }
+
+  function tapExample(label: string) {
+    if (busy) return;
+    if (!settings && !external) {
+      void send(label);
+    } else {
+      setRequest(label);
+    }
+  }
+
+  function apply() {
+    if (!draft) return;
     void engine.run(
-      () => proposeWidget(engine.client, input),
-      (result) => {
-        if (!result.accepted) return setError(result.errors.join(" · "));
-        engine.setSnapshot(result.snapshot);
-        setRequest("");
-        setReply("");
-        go("feed");
+      async () => {
+        const saved = await client.widgetChat({
+          recipeJson: draft.recipeJson,
+          parentId: parentId ?? null,
+          apply: true,
+        });
+        return { saved, next: await client.getSnapshot({}) };
+      },
+      ({ saved, next }) => {
+        engine.setSnapshot(next);
+        go("pinned", saved.artifact.id);
+        toast.success(
+          parentId
+            ? "수정했습니다. 위젯의 버전 기록에서 언제든 복원할 수 있어요."
+            : "보드에 추가했습니다.",
+        );
       },
     );
   }
 
+  function resetComposer() {
+    setDraft(undefined);
+    setTurns([]);
+    setRequest("");
+    setReply("");
+    setError("");
+    go("chat");
+  }
+
+  if (parentId && !parent) {
+    return (
+      <Empty className="border border-solid border-border bg-card">
+        <EmptyTitle>원본 위젯이 변경되었어요</EmptyTitle>
+        <EmptyDescription>보드에서 최신 카드를 다시 열어 수정해 주세요.</EmptyDescription>
+        <Button onPress={() => go("pinned")}>보드로 돌아가기</Button>
+      </Empty>
+    );
+  }
+
+  const suggestions = buildSuggestions(sources, item);
+  const isCanvas = item ? Boolean(designOf(item)) : false;
+  const visibleTurns = history ? turns : turns.slice(-2);
+
   return (
-    <Card className="border-border bg-card py-5">
-      <CardHeader>
-        <CardTitle className="text-base">AI로 위젯 만들기</CardTitle>
-        <CardDescription>인박스에서 결과를 확인한 뒤 보드에 추가하세요.</CardDescription>
-      </CardHeader>
-      <CardContent className="gap-3">
-        {!connected ? (
-          <Button size="sm" onPress={() => go("lab")}>
-            데이터 소스 연결하기
-          </Button>
-        ) : (
-          <>
-            <ToggleGroup
-              type="single"
-              variant="outline"
+    <View className="w-full max-w-2xl self-center gap-4 py-1">
+      <View className="gap-2">
+        <View className="flex-row items-center justify-between gap-2">
+          <Text
+            accessibilityRole="heading"
+            className="min-w-0 flex-1 text-xl font-semibold tracking-tight text-foreground"
+          >
+            {parent ? `${parent.artifact.title} 수정` : "위젯 만들기"}
+          </Text>
+          {(turns.length > 0 || draft || parent) && (
+            <Button variant="ghost" size="sm" disabled={busy} onPress={resetComposer}>
+              새 대화
+            </Button>
+          )}
+        </View>
+        <View className="flex-row flex-wrap items-center gap-2">
+          <Badge variant={settings && !external ? "secondary" : "outline"}>
+            {external
+              ? "외부 AI 직접 연결"
+              : settings
+                ? `${settings.mode === "byok" ? "클라우드 AI" : "개인 서버 AI"} · ${settings.model}`
+                : "기기 프리셋 · 외부 전송 없음"}
+          </Badge>
+          {!settings && !external && (
+            <Button
+              variant="ghost"
               size="sm"
-              value={mode}
-              accessibilityLabel="위젯 생성 방식"
-              onValueChange={(value) => {
-                if (value) {
-                  setMode(value);
-                  setError("");
-                }
-              }}
+              onPress={() => setConfigure(!configure)}
             >
-              <ToggleGroupItem value="one">One에서 생성</ToggleGroupItem>
-              <ToggleGroupItem value="external">외부 AI에서 가져오기</ToggleGroupItem>
-            </ToggleGroup>
-            <Field>
-              <FieldLabel>어떤 위젯을 만들까요?</FieldLabel>
-              <Textarea
-                accessibilityLabel="위젯 요청"
-                value={request}
-                editable={!busy}
-                onChangeText={setRequest}
-                placeholder="예: 지난 30일간 커밋을 달력으로 보여줘"
-              />
-            </Field>
-            {external ? (
-              <>
-                <Text className="text-sm text-muted-foreground">
-                  요청을 입력한 뒤 안내문을 Claude, ChatGPT, Gemini 등에 보내세요. 요청과 연결된
-                  지표 목록이 포함되며 기록값은 제외됩니다.
-                </Text>
-                {prompt !== "" && (
-                  <>
-                    <Textarea
-                      className="h-36"
-                      accessibilityLabel="외부 AI 안내문"
-                      value={prompt}
-                      editable={false}
-                    />
-                    <Button size="sm" variant="outline" onPress={share}>
-                      {sharePrompt ? "안내문 공유" : "안내문 복사"}
-                    </Button>
-                  </>
-                )}
-                <Field>
-                  <FieldLabel>AI 응답</FieldLabel>
-                  <Textarea
-                    accessibilityLabel="AI 응답"
-                    value={reply}
-                    editable={!busy}
-                    onChangeText={setReply}
-                    placeholder="받은 JSON을 여기에 붙여넣으세요"
-                  />
-                </Field>
-              </>
-            ) : settings ? (
-              <Text className="text-xs text-muted-foreground">
-                {settings.model}에 요청과 연결된 지표 목록만 보냅니다.
+              {configure ? "AI 설정 접기" : "AI 연결하기 ›"}
+            </Button>
+          )}
+        </View>
+      </View>
+
+      {!connected ? (
+        <Empty className="border border-solid border-border bg-card">
+          <EmptyTitle>연결된 데이터가 아직 없어요</EmptyTitle>
+          <EmptyDescription>
+            GitHub, API 사용량, 건강 기록 중 하나를 연결하면 대화로 나만의 위젯을 만들 수 있어요.
+            샘플 데이터로 바로 체험할 수도 있습니다.
+          </EmptyDescription>
+          <Button onPress={() => go("lab")}>데이터 연결하러 가기</Button>
+        </Empty>
+      ) : (
+        <>
+          {!turns.length && !item && (
+            <View className="gap-1.5 rounded-2xl border border-border bg-card px-4 py-3.5">
+              <Text className="text-sm font-medium text-foreground">
+                어떤 정보를 어떻게 보고 싶으신가요?
               </Text>
-            ) : (
-              <Button variant="outline" size="sm" onPress={() => go("lab")}>
-                성장 컴파일러 설정하기
-              </Button>
+              <Text className="text-xs text-muted-foreground">
+                {settings
+                  ? "원하는 분위기나 구성을 자유롭게 말하면 연결된 AI가 디자인을 만듭니다."
+                  : "AI 없이도 아래 예시를 눌러 기기에서 바로 위젯 미리보기를 만들 수 있어요."}
+              </Text>
+            </View>
+          )}
+
+          {item && (
+            <View className="w-full max-w-lg self-center gap-3">
+              <View className="flex-row items-center justify-between gap-2">
+                <View className="flex-row items-center gap-2">
+                  <Badge variant={draft ? "default" : "secondary"}>
+                    {draft ? "미리보기" : "현재 위젯"}
+                  </Badge>
+                  <Text className="text-sm font-semibold text-foreground">
+                    {item.artifact.title}
+                  </Text>
+                </View>
+                <Text className="text-xs text-muted-foreground">
+                  {`최근 ${item.artifact.queries[0]?.rangeDays ?? 7}일`}
+                </Text>
+              </View>
+              {isCanvas ? (
+                <A2UIRenderer item={item} />
+              ) : (
+                <Card className="border-border bg-card py-4">
+                  <CardContent>
+                    <A2UIRenderer item={item} />
+                  </CardContent>
+                </Card>
+              )}
+              {draft && (
+                <View className="flex-row flex-wrap gap-2">
+                  <Button size="sm" disabled={busy} onPress={apply}>
+                    {parent ? "수정 적용" : "보드에 추가"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onPress={() => {
+                      setDraft(undefined);
+                      setTurns([]);
+                      setError("");
+                      setRequest("");
+                      setReply("");
+                    }}
+                  >
+                    초안 버리기
+                  </Button>
+                </View>
+              )}
+            </View>
+          )}
+
+          {turns.length > 2 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              onPress={() => setHistory(!history)}
+            >
+              {history ? "이전 대화 접기" : `이전 대화 ${turns.length - 2}개 보기`}
+            </Button>
+          )}
+
+          {visibleTurns.map((t, i) => (
+            <View key={i} className="gap-2.5">
+              <View className="max-w-md self-end rounded-2xl bg-primary px-4 py-2.5">
+                <Text className="text-sm text-primary-foreground">{t.request}</Text>
+              </View>
+              <View className="max-w-md self-start gap-2 rounded-2xl border border-border bg-card px-4 py-2.5">
+                <Text className="text-sm text-foreground">{t.answer}</Text>
+                {!settings && !external && t.answer.includes("AI를 연결") && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="self-start"
+                    onPress={() => setConfigure(true)}
+                  >
+                    AI 연결 설정 열기
+                  </Button>
+                )}
+              </View>
+            </View>
+          ))}
+
+          {!!pending && (
+            <View className="gap-2.5">
+              <View className="max-w-md self-end rounded-2xl bg-primary px-4 py-2.5">
+                <Text className="text-sm text-primary-foreground">{pending}</Text>
+              </View>
+              <View className="flex-row items-center gap-2 self-start rounded-2xl border border-border bg-card px-4 py-2.5">
+                <Spinner />
+                <Text className="text-sm text-muted-foreground">
+                  {settings ? "AI가 디자인을 구상하는 중…" : "미리보기 만드는 중…"}
+                </Text>
+              </View>
+            </View>
+          )}
+
+          {suggestions.length > 0 && (
+            <View className="gap-1.5">
+              <Text className="px-1 text-xs text-muted-foreground">
+                {!settings && !external
+                  ? "한 번 눌러 바로 미리보기"
+                  : "눌러서 요청 채우기"}
+              </Text>
+              <View className="flex-row flex-wrap gap-2">
+                {suggestions.map((label) => (
+                  <Button
+                    key={label}
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onPress={() => tapExample(label)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </View>
+            </View>
+          )}
+
+          <View className="gap-3 rounded-2xl border border-border bg-card p-4">
+            <Textarea
+              className="h-20"
+              accessibilityLabel="위젯 대화"
+              value={request}
+              onChangeText={setRequest}
+              maxLength={1000}
+              placeholder={
+                item
+                  ? settings
+                    ? "예: 숫자를 왼쪽에 크게 두고 오른쪽에 은은한 막대를 넣어줘"
+                    : "예: 제목을 '이번 주 커밋'으로, 최근 30일로 바꿔줘"
+                  : settings
+                    ? "예: API 비용을 어두운 대시보드 카드로 디자인해 줘"
+                    : "예: 최근 7일 커밋을 링이나 숫자 카드로 보여줘"
+              }
+            />
+            {external && (
+              <View className="gap-2.5 rounded-xl border border-border bg-muted p-3">
+                <Text className="text-xs text-muted-foreground">
+                  1. 요청을 적은 뒤 안내문을 외부 AI에 전달하세요. 2. 받은 JSON 응답을 아래에
+                  붙여넣으세요.
+                </Text>
+                <Button size="sm" variant="outline" disabled={busy || !text} onPress={share}>
+                  {sharePrompt ? "외부 AI에 안내문 공유" : "외부 AI용 안내문 복사"}
+                </Button>
+                <Textarea
+                  accessibilityLabel="외부 AI 응답"
+                  value={reply}
+                  onChangeText={setReply}
+                  placeholder="외부 AI가 답한 JSON을 붙여넣으세요"
+                />
+              </View>
             )}
             {!!error && <Text className="text-sm text-destructive">{error}</Text>}
-            {(external || settings) && (
+            <View className="flex-row flex-wrap items-center justify-between gap-2">
+              <View className="flex-row flex-wrap items-center gap-1">
+                {!external && (
+                  <Button size="sm" variant="ghost" onPress={() => setConfigure(!configure)}>
+                    {configure ? "설정 접기" : settings ? "AI 설정" : "AI 연결"}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onPress={() => {
+                    setExternal(!external);
+                    setReply("");
+                    setError("");
+                  }}
+                >
+                  {external ? "직접 입력으로" : "외부 AI 복사"}
+                </Button>
+              </View>
               <Button
                 size="sm"
-                disabled={busy || !(external ? reply.trim() : prompt)}
-                onPress={submit}
+                disabled={busy || !text || (external && !reply.trim())}
+                onPress={() => void send()}
               >
-                {engine.busy ? "처리 중…" : external ? "검증하고 인박스에 추가" : "위젯 생성 요청"}
+                {external ? "응답 적용" : "보내기"}
               </Button>
-            )}
-          </>
-        )}
-      </CardContent>
-    </Card>
+            </View>
+          </View>
+        </>
+      )}
+
+      {configure && !external && <CompilerSettingsCard compiler={compiler} />}
+    </View>
   );
 }

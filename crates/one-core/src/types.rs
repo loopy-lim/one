@@ -46,6 +46,19 @@ pub struct ArtifactIdInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct RestoreVersionInput {
+    pub artifact_id: String,
+    pub version_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VersionHistory {
+    pub versions: Vec<HydratedArtifact>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct DismissArtifactInput {
     pub artifact_id: String,
     pub reject_pattern: bool,
@@ -71,6 +84,20 @@ pub struct ApplyUserPolicyInput {
 #[serde(rename_all = "camelCase")]
 pub struct RemoveUserPolicyInput {
     pub policy_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetChatInput {
+    pub recipe_json: String,
+    pub parent_id: String,
+    pub apply: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct WidgetChatOutput {
+    pub item: HydratedArtifact,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
@@ -227,6 +254,7 @@ pub struct HydratedQueryResult {
     pub current_value: f64,
     pub previous_value: f64,
     pub delta_pct: f64,
+    pub has_comparison: bool,
     pub target_value: Option<f64>,
     pub baseline_value: Option<f64>,
     pub z_score: Option<f64>,

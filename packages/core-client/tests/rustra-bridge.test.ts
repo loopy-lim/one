@@ -6,7 +6,9 @@ import { proposeWidget, runCompilerGrowth, widgetPrompt } from "../src/compiler"
 import type { CompilerPayload, SignalMode } from "../src/contract";
 import { createBunOneClient, disposeBunOneClient } from "../src/bun";
 import { syncGithub } from "../src/sources";
-import { publishHomeWidget, refreshHomeWidget, type HomeWidget } from "../src/homeWidget";
+import { designOf, signatureDesign } from "../src/design";
+import { saveUsage, usageSamples } from "../src/usage";
+import { homeCard, publishHomeWidget, refreshHomeWidget, type HomeWidget, type WidgetLayout } from "../src/homeWidget";
 
 const tempDir = mkdtempSync(join(tmpdir(), "one-rustra-bridge-"));
 const dbPath = join(tempDir, "one.sqlite");
@@ -236,6 +238,7 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
       "github",
       "health_connect",
       "healthkit",
+      "usage",
     ]);
     const switched = await client.updateSourceSettings({
       source: "github",
@@ -510,6 +513,139 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     await refreshHomeWidget(client, home, deps);
     expect(updates.get(ring)).toBe("");
     expect(JSON.parse(updates.get(steps)!).title).toBe("걸음 수");
+    await client.initStore({ dbPath });
+  });
+
+  test("widget chat previews privately, revises one board slot and rolls back", async () => {
+    await client.initStore({ dbPath: ":memory:" });
+    try {
+      await client.connectSource({ source: "usage", seedDays: 7 });
+      const recipe = { title: "남은 한도", metric: "usage.ai.quota.remaining", aggregation: "latest", days: 7, chart: "stat" };
+      const create = { parentId: null, recipeJson: JSON.stringify(recipe), apply: false };
+      const initial = await client.getSnapshot({});
+      const preview = await client.widgetChat(create);
+      expect(preview.hydratedQueries.q1?.currentValue).toBe(68);
+      expect(await client.getSnapshot({})).toEqual(initial);
+      const original = await client.widgetChat({ ...create, apply: true });
+      const parentId = original.artifact.id;
+      const before = await client.getSnapshot({});
+      const layout: WidgetLayout = [[{ kind: "chart", weight: 2 }, { kind: "value", weight: 1 }], [{ kind: "text", text: "이번 달", weight: 1 }]];
+      const edit = { parentId, recipeJson: JSON.stringify({ ...recipe, days: 30, chart: "ring", goal: 100, layout }), apply: false };
+      const expanded = Array.from({length: 5}, () => Array(4).fill({kind: "value"}));
+      const large = await client.widgetChat({...edit, recipeJson: JSON.stringify({...recipe, layout: expanded})});
+      expect(JSON.parse(large.artifact.view.props.layout!)).toHaveLength(5);
+      for (const invalid of [[], [[]], [[{kind: "script"}]], [[{kind: "value", weight: 0}]], [[{kind: "text", text: "가".repeat(37)}]]]) {
+        await expect(client.widgetChat({ ...edit, apply: true, recipeJson: JSON.stringify({ ...recipe, layout: invalid }) })).rejects.toThrow();
+      }
+      expect((await client.widgetChat(edit)).artifact.view.component).toBe("ProgressRing");
+      expect(await client.getSnapshot({})).toEqual(before);
+      await expect(client.widgetChat({ ...edit, recipeJson: JSON.stringify({ ...recipe, metric: "usage.api.cost.daily" }), apply: true })).rejects.toThrow();
+      const updated = await client.widgetChat({ ...edit, apply: true });
+      const after = await client.getSnapshot({});
+      expect(after.pinned).toHaveLength(1);
+      expect(after.pinned[0]?.canRollback).toBe(true);
+      expect(after.pinned[0]?.artifact.slotOrder).toBe(original.artifact.slotOrder);
+      expect(after.osWidgets[0]?.artifact.id).toBe(parentId);
+      expect(after.osWidgets[0]?.artifact.view.component).toBe("ProgressRing");
+      expect(homeCard(after.osWidgets[0]!)?.layout).toEqual(layout);
+      await expect(client.widgetChat({ ...edit, apply: true })).rejects.toThrow();
+      const restored = await client.rollbackArtifact({ artifactId: updated.artifact.id });
+      expect(restored.pinned[0]?.artifact.id).toBe(parentId);
+      expect(restored.osWidgets[0]?.artifact.view.component).toBe("MetricStatCard");
+      const canvas = signatureDesign(true);
+      canvas.layers.push({kind:"text",text:"남음",color:"#FFFFFF",x:242.5,y:90,w:45,h:20});
+      const free = { ...edit, recipeJson: JSON.stringify({...recipe,canvas}) };
+      const designed = await client.widgetChat(free);
+      expect(designOf(designed)?.layers.at(-1)?.x).toBe(242.5);
+      expect(await client.getSnapshot({})).toEqual(restored);
+      for (const bad of [{x:-1},{kind:"script"},{w:500},{color:"url(test)"}]) {
+        const broken = { ...canvas, layers: [{...canvas.layers[2],...bad}] };
+        await expect(client.widgetChat({...free, apply:true, recipeJson:JSON.stringify({...recipe,canvas:broken})})).rejects.toThrow();
+      }
+      await client.widgetChat({...free, apply:true});
+      const published = homeCard((await client.getSnapshot({})).osWidgets[0]!);
+      expect(published?.canvas?.layers.find(l=>l.kind === "value")?.text).toBe("68%");
+      expect(published?.canvas?.layers.find(l=>l.kind === "unit")?.text).toBe("");
+      expect(published?.canvas?.layers.find(l=>l.kind === "delta")?.text).toBe("-2%p");
+      expect(published?.canvas?.layers.find(l=>l.kind === "ring")).toMatchObject({ fraction: 0.68, x: 186, y: 28 });
+      expect(published?.canvas?.layers.at(-1)?.text).toBe("남음");
+    } finally { await client.initStore({ dbPath }); }
+  });
+
+  test("history survives restart and restores any ancestor as a reversible new revision", async () => {
+    const store = { dbPath: join(tempDir, "versions.sqlite") };
+    await client.initStore(store);
+    try {
+      await client.connectSource({source: "usage", seedDays: 7});
+      const save = (title: string, parentId: string | null = null) => client.widgetChat({
+        parentId, apply: true, recipeJson: JSON.stringify({title, metric: "usage.api.cost.daily", aggregation: "latest", days: 7, chart: "stat", canvas: signatureDesign(false, title === "B")}),
+      });
+      const a = await save("A");
+      const other = await save("Other");
+      const b = await save("B", a.artifact.id);
+      const c = await save("C", b.artifact.id);
+      const before = await client.initStore(store);
+      const artifactId = c.artifact.id;
+      const {versions} = await client.versionHistory({artifactId});
+      expect(versions.map(v => v.artifact.version)).toEqual([3,2,1]);
+      expect(versions.map(v => v.artifact.id)).toEqual([artifactId,b.artifact.id,a.artifact.id]);
+      expect(designOf(versions[1]!)).toEqual(designOf(b));
+      for (const versionId of [other.artifact.id, artifactId, "missing"]) {
+        await expect(client.restoreVersion({artifactId, versionId})).rejects.toThrow();
+      }
+      expect(await client.getSnapshot({})).toEqual(before);
+      const restored = await client.restoreVersion({artifactId, versionId:a.artifact.id});
+      const latest = restored.pinned.find(v => v.artifact.version === 4)!;
+      expect(latest.artifact.title).toBe(a.artifact.title);
+      expect(latest.artifact.slotOrder).toBe(a.artifact.slotOrder);
+      expect(restored.osWidgets.find(v => v.artifact.id === a.artifact.id)?.artifact.parentArtifactId).toBe(latest.artifact.id);
+      expect(restored.pinned.find(v => v.artifact.id === other.artifact.id)).toEqual(other);
+      await expect(client.restoreVersion({artifactId, versionId:b.artifact.id})).rejects.toThrow();
+      const again = await client.restoreVersion({artifactId:latest.artifact.id, versionId:artifactId});
+      const last = again.pinned.find(v => v.artifact.version === 5)!;
+      expect(last.artifact.title).toBe(c.artifact.title);
+      expect((await client.versionHistory({artifactId:last.artifact.id})).versions.map(v=>v.artifact.version)).toEqual([5,4,3,2,1]);
+    } finally { await client.initStore({dbPath}); }
+  });
+
+  test("usage widgets replace samples, track a capped key and keep secrets local", async () => {
+    await client.initStore({ dbPath: join(tempDir, "usage.sqlite") });
+    const sample = await client.connectSource({ source: "usage", seedDays: 7 });
+    expect(sample.autoFeed).toHaveLength(2);
+    for (const { artifact } of sample.autoFeed) {
+      expect(artifact.title).toContain("샘플");
+      await client.confirmArtifact({ artifactId: artifact.id });
+    }
+    expect(() => usageSamples({ cost: -1, remaining: 50 })).toThrow();
+    expect(() => usageSamples({ cost: 0, remaining: 101 })).toThrow();
+    await saveUsage(client, { cost: 3, remaining: 60 });
+    const manual = await saveUsage(client, { cost: 4.75, remaining: 40 });
+    expect(manual.sources.filter((s) => s.source === "usage").map((s) => s.sampleCount)).toEqual([1, 1]);
+    expect(manual.osWidgets.map((item) => item.hydratedQueries.q1.currentValue).sort()).toEqual([4.75, 40]);
+    expect(manual.osWidgets.every(item => item.hydratedQueries.q1.hasComparison === false)).toBe(true);
+    const input = { token: "private-key-fixture", autoSync: true };
+    await expect(saveUsage(client, input, {
+      fetch: async () => Response.json({ data: { usage_daily: 3, limit: null, limit_remaining: null } }),
+    })).rejects.toThrow("한도가 없습니다");
+    expect((await client.getSnapshot({})).osWidgets).toEqual(manual.osWidgets);
+    let calls = 0;
+    const fetch = async (url: string, init?: RequestInit) => {
+      expect(url).toBe("https://openrouter.ai/api/v1/key");
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${input.token}`);
+      calls++;
+      return Response.json({ data: { usage_daily: calls + 0.25, limit: 20, limit_remaining: 5, usage: 120 } });
+    };
+    const connected = await saveUsage(client, input, { fetch });
+    const cards: string[] = [];
+    await refreshHomeWidget(client, {
+      selected: async () => connected.osWidgets.map((item) => item.artifact.id),
+      select: async () => "",
+      publish: async (_, json) => { cards.push(json); },
+    }, { fetch });
+    expect(calls).toBe(2);
+    expect(cards.map((json) => JSON.parse(json).value).sort()).toEqual([2.25, 25]);
+    expect(cards.join()).not.toContain(input.token);
+    expect(JSON.stringify(await client.getCompilerPayload({}))).not.toContain(input.token);
     await client.initStore({ dbPath });
   });
 

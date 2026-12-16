@@ -47,7 +47,7 @@ export function useCompiler(engine: Engine): CompilerController {
         const next = await client.getCompilerState({});
         if (alive.current) setState(next);
       } catch (cause) {
-        toast.error("컴파일러 설정을 불러오지 못했습니다.", {
+        toast.error("AI 연결 설정을 불러오지 못했습니다.", {
           description: cause instanceof Error ? cause.message : String(cause),
         });
       }
@@ -79,7 +79,7 @@ export function useCompiler(engine: Engine): CompilerController {
           seen.current.delete(key);
           failedAt.current = Date.now();
         } else if (alive.current && result.outcome === "accepted") {
-          toast.success("컴파일러가 새 제안을 인박스에 추가했습니다.", {
+          toast.success("AI가 새 위젯 제안을 인박스에 추가했습니다.", {
             description: result.detail,
           });
         }
@@ -87,7 +87,7 @@ export function useCompiler(engine: Engine): CompilerController {
       } catch (cause) {
         seen.current.delete(key);
         if (alive.current)
-          toast.error("자동 성장 요청을 마치지 못했습니다.", {
+          toast.error("자동 위젯 제안 요청을 마치지 못했습니다.", {
             description: cause instanceof Error ? cause.message : String(cause),
           });
       } finally {
@@ -106,8 +106,8 @@ export function useCompiler(engine: Engine): CompilerController {
 
   async function grow() {
     if (busy.current) {
-      if (!state) throw new Error("컴파일 요청이 진행 중입니다.");
-      return { outcome: "failed" as const, detail: "이미 컴파일 요청이 진행 중입니다.", state };
+      if (!state) throw new Error("AI에 위젯을 요청하는 중입니다.");
+      return { outcome: "failed" as const, detail: "이미 AI에 위젯을 요청하는 중입니다.", state };
     }
     busy.current = true;
     setRunning("manual");

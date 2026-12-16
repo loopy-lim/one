@@ -4,10 +4,10 @@ use chrono::{Duration, NaiveDate};
 use unikit_bridge::Result;
 
 use crate::domain::{
-    ALERT_COOLDOWN_HOURS, ANOMALY_BASELINE_DAYS, AUTO_ADD_APPEND_SERIES, AUTO_ADD_MANUAL,
+    ALERT_COOLDOWN_HOURS, ANOMALY_BASELINE_DAYS, API_COST, AUTO_ADD_APPEND_SERIES, AUTO_ADD_MANUAL,
     AUTO_ADD_PROPOSE_PATCH, COMMITS, CROSS_DOMAIN_MIN_ABS_R, CROSS_DOMAIN_MIN_DAYS,
-    MATURITY_MIN_DAYS, Primitive, SLEEP, STEPS, STEPS_GOAL, Source, Status, SurfaceTarget,
-    TriggerKind,
+    MATURITY_MIN_DAYS, Primitive, QUOTA_LEFT, SLEEP, STEPS, STEPS_GOAL, Source, Status,
+    SurfaceTarget, TriggerKind,
 };
 use crate::engine::{BudgetGate, Engine, ProposalOutcome};
 use crate::hash::stable_id;
@@ -130,6 +130,34 @@ fn evaluation(kind: TriggerKind, proposed: Vec<String>, reasons: Vec<String>) ->
 }
 
 fn starters(source: Source) -> Vec<Draft> {
+    if source == Source::Usage {
+        return vec![
+            Draft::proposal(
+                stable_id("stat", &[API_COST]),
+                TriggerKind::Capability,
+                BudgetGate::Exempt,
+                DraftBody {
+                    title: "일일 API 비용".into(),
+                    rationale: "최근 7일간 API 비용과 마지막 기록일의 비용을 표시합니다.".into(),
+                    queries: vec![query("q1", API_COST, Aggregation::Latest, 7)],
+                    view: templates::stat_card("일일 API 비용", "USD"),
+                    auto_add_policy: AUTO_ADD_MANUAL,
+                },
+            ),
+            Draft::proposal(
+                stable_id("ring", &[QUOTA_LEFT]),
+                TriggerKind::Capability,
+                BudgetGate::Exempt,
+                DraftBody {
+                    title: "AI 잔여 한도".into(),
+                    rationale: "마지막으로 확인한 AI 사용 한도 중 남은 비율입니다.".into(),
+                    queries: vec![query("q1", QUOTA_LEFT, Aggregation::Latest, 7)],
+                    view: templates::progress_ring("AI 잔여 한도", "%", 100.0),
+                    auto_add_policy: AUTO_ADD_MANUAL,
+                },
+            ),
+        ];
+    }
     if source == Source::Github {
         let card = Draft::proposal(
             stable_id("stat", &[COMMITS]),
@@ -214,7 +242,7 @@ fn capability(engine: &mut Engine) -> Result<TriggerEvaluation> {
     };
     let mut proposed = Vec::new();
     let mut reasons = Vec::new();
-    for source in [Source::Github, Source::HealthConnect] {
+    for source in [Source::Github, Source::HealthConnect, Source::Usage] {
         let label = source_label(source);
         if !is_connected(source) {
             reasons.push(format!("{label} 미연결"));

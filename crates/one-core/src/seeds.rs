@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use chrono::{Duration, NaiveDate};
 
-use crate::domain::{COMMITS, PRS, SLEEP, STEPS, Source};
+use crate::domain::{API_COST, COMMITS, PRS, QUOTA_LEFT, SLEEP, STEPS, Source};
 use crate::hash::noise;
 use crate::types::NormalizedMetricSample;
 
@@ -18,6 +18,23 @@ pub(crate) fn seed_samples(
     let mut samples = Vec::new();
     for index in 0..seed_days {
         let day = today - Duration::days(i64::from(seed_days - 1 - index));
+        if source == Source::Usage {
+            let offset = (seed_days - 1 - index) as usize % 7;
+            let spend = [3.42, 2.15, 4.08, 1.62, 2.74, 1.45, 0.96][offset];
+            let remaining = [68.0, 70.0, 72.0, 80.0, 87.0, 96.0, 98.0][offset];
+            for (key, value) in [(API_COST, spend), (QUOTA_LEFT, remaining)] {
+                let id = format!("seed:{key}:{day}");
+                samples.push(NormalizedMetricSample {
+                    id: id.clone(),
+                    metric_key: key.into(),
+                    timestamp: day.to_string(),
+                    value,
+                    dimensions: BTreeMap::new(),
+                    source_record_id: Some(id),
+                });
+            }
+            continue;
+        }
         let sleep = sleep_hours(index);
         if source == Source::Github {
             for (repo, base) in COMMIT_BASE {

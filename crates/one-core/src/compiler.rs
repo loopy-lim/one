@@ -58,6 +58,108 @@ struct WidgetRecipe {
     chart: String,
     goal: Option<u32>,
     compare: Option<String>,
+    layout: Option<Vec<Vec<LayoutBlock>>>,
+    canvas: Option<CanvasDesign>,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct LayoutBlock {
+    kind: String,
+    #[serde(default = "default_weight")]
+    weight: u8,
+    #[serde(default)]
+    text: String,
+}
+
+fn default_weight() -> u8 {
+    1
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct CanvasDesign {
+    background: String,
+    layers: Vec<CanvasLayer>,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct CanvasLayer {
+    kind: String,
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    color: String,
+    #[serde(default)]
+    text: String,
+    #[serde(default)]
+    radius: f64,
+    #[serde(default)]
+    bold: bool,
+}
+
+fn canvas_json(canvas: &CanvasDesign) -> std::result::Result<String, String> {
+    let color = |s: &str| {
+        s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit())
+    };
+    if !color(&canvas.background) || canvas.layers.len() > 128 {
+        return Err("배경색이나 디자인 용량을 확인하세요.".into());
+    }
+    let mut dynamic = false;
+    for l in &canvas.layers {
+        if !matches!(
+            l.kind.as_str(),
+            "value" | "unit" | "date" | "delta" | "text" | "rect" | "bars" | "line" | "ring"
+        ) || !color(&l.color)
+            || l.x < 0.
+            || l.y < 0.
+            || l.w <= 0.
+            || l.h <= 0.
+            || l.x + l.w > 360.
+            || l.y + l.h > 200.
+            || !(0.0..=200.0).contains(&l.radius)
+            || (l.kind == "text") == l.text.trim().is_empty()
+            || l.text.chars().any(char::is_control)
+            || l.text.chars().count() > 120
+        {
+            return Err("디자인 요소의 위치, 종류, 색상 또는 문구를 확인하세요.".into());
+        }
+        dynamic |= matches!(
+            l.kind.as_str(),
+            "value" | "delta" | "bars" | "line" | "ring"
+        );
+    }
+    if !dynamic {
+        return Err("실제 기록을 표시할 요소가 필요합니다.".into());
+    }
+    serde_json::to_string(canvas).map_err(|e| e.to_string())
+}
+
+fn layout_json(rows: &[Vec<LayoutBlock>]) -> std::result::Result<String, String> {
+    if rows.is_empty() || rows.iter().any(Vec::is_empty) || rows.iter().flatten().count() > 128 {
+        return Err("빈 행을 없애거나 배치 요소를 줄여 주세요.".into());
+    }
+    let mut has_data = false;
+    for block in rows.iter().flatten() {
+        let label = block.kind == "text";
+        if !matches!(
+            block.kind.as_str(),
+            "value" | "chart" | "delta" | "date" | "text"
+        ) || !(1..=3).contains(&block.weight)
+            || label == block.text.trim().is_empty()
+            || block.text.chars().count() > 36
+            || block.text.chars().any(char::is_control)
+        {
+            return Err("요소 종류, 너비(1~3) 또는 문구(1~36자)를 확인하세요.".into());
+        }
+        has_data |= matches!(block.kind.as_str(), "value" | "chart" | "delta");
+    }
+    if !has_data {
+        return Err("숫자, 차트, 증감 중 하나 이상을 넣어 주세요.".into());
+    }
+    serde_json::to_string(rows).map_err(|e| e.to_string())
 }
 
 fn widget_proposal(
@@ -88,7 +190,7 @@ fn widget_proposal(
         dimension_filter: None,
     };
     let mut queries = vec![query("q1", &metric.key, &recipe.aggregation)];
-    let view = match (
+    let mut view = match (
         recipe.chart.as_str(),
         recipe.goal,
         recipe.compare.as_deref().map(str::trim),
@@ -115,6 +217,25 @@ fn widget_proposal(
         }
         _ => return Err("차트 종류와 기간, 목표 또는 비교 지표를 확인하세요.".into()),
     };
+    if let Some(canvas) = recipe.canvas {
+        if recipe.layout.is_some() || !matches!(recipe.chart.as_str(), "stat" | "ring" | "calendar")
+        {
+            return Err("자유 디자인은 기본 지표 하나와 함께 사용하세요.".into());
+        }
+        if canvas.layers.iter().any(|l| l.kind == "ring")
+            && recipe.goal.is_none()
+            && metric.unit != "%"
+        {
+            return Err("링의 목표값을 지정하세요.".into());
+        }
+        view.props.insert("canvas".into(), canvas_json(&canvas)?);
+    }
+    if let Some(rows) = recipe.layout {
+        if !matches!(recipe.chart.as_str(), "stat" | "ring" | "calendar") {
+            return Err("자유 배치는 숫자, 링, 달력 위젯에서 지원합니다.".into());
+        }
+        view.props.insert("layout".into(), layout_json(&rows)?);
+    }
     let signature = serde_json::to_string(&(&queries, &view)).map_err(|e| e.to_string())?;
     Ok(GrowthArtifact {
         id: stable_id("widget", &[&signature]),
@@ -540,6 +661,80 @@ pub(crate) fn payload(engine: &Engine) -> Result<CompilerPayload> {
 impl Engine {
     pub fn get_compiler_payload(&self) -> Result<CompilerPayload> {
         payload(self)
+    }
+
+    pub fn widget_chat(
+        &mut self,
+        input: crate::types::WidgetChatInput,
+    ) -> Result<crate::types::HydratedArtifact> {
+        use crate::engine::invalid;
+        let recipe =
+            serde_json::from_str(&input.recipe_json).map_err(|e| invalid(e.to_string()))?;
+        let mut next = widget_proposal(self, recipe).map_err(invalid)?;
+        if !input.parent_id.is_empty() {
+            let id = input.parent_id;
+            let parent = self.require_artifact(&id)?;
+            if parent.status != Status::Active.as_str()
+                || parent.target != SurfaceTarget::AppPinned.as_str()
+            {
+                return Err(invalid(
+                    "원본 카드가 변경됐습니다. 보드에서 다시 열어 주세요.",
+                ));
+            }
+            if metric_keys_of(&parent) != metric_keys_of(&next) {
+                return Err(invalid("다른 지표는 새 대화에서 만들어 주세요."));
+            }
+            next.id = stable_id("revision", &[&id, &next.id]);
+            next.version = parent
+                .version
+                .checked_add(1)
+                .ok_or_else(|| invalid("버전 번호가 너무 큽니다."))?;
+            next.parent_artifact_id = Some(id);
+            next.slot_order = parent.slot_order;
+        }
+        let errors = validate_artifact(self, &next)?;
+        if !errors.is_empty() {
+            return Err(invalid(errors.join(" · ")));
+        }
+        let preview = self.hydrate_artifact(&next)?;
+        if !input.apply {
+            return Ok(preview);
+        }
+        self.save_board_revision(&mut next)?;
+        self.hydrate_artifact(&next)
+    }
+
+    pub(crate) fn save_board_revision(&mut self, next: &mut GrowthArtifact) -> Result<()> {
+        use crate::engine::invalid;
+        let mut replaced = Vec::new();
+        if let Some(id) = &next.parent_artifact_id {
+            for mut old in self.store.artifacts()? {
+                if old.id == *id
+                    || (old.status == Status::PatchPending.as_str()
+                        && old.parent_artifact_id.as_ref() == Some(id))
+                {
+                    old.status = Status::Archived.as_str().into();
+                    old.slot_order = None;
+                    replaced.push(old);
+                }
+            }
+        }
+        next.status = Status::Active.as_str().into();
+        next.target = SurfaceTarget::AppPinned.as_str().into();
+        if next.slot_order.is_none() {
+            next.slot_order = Some(self.store.next_slot_order()?);
+        }
+        next.confirmed_at = Some(self.today().to_string());
+        let mut updates = vec![(&*next, TriggerKind::Compiled)];
+        for old in &replaced {
+            updates.push((
+                old,
+                self.store
+                    .trigger_kind(&old.id)?
+                    .ok_or_else(|| invalid("원본 카드가 없습니다."))?,
+            ));
+        }
+        self.store.upsert_artifacts_atomic(&updates)
     }
 
     pub fn submit_compiled_artifact(

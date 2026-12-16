@@ -9,9 +9,12 @@ import {
   CardHeader,
   CardTitle,
   Separator,
+  useUnikitTheme,
+  type UnikitColorScheme,
 } from "@unikit-bridge/ui";
-import { Text, View } from "@unikit-bridge/ui/primitives";
+import { Pressable, Text, View } from "@unikit-bridge/ui/primitives";
 import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
+import { measurement } from "@one/core-client/metricDisplay";
 import type { HealthConnectConnector } from "@one/core-client/sources";
 import { useChartPalette } from "../primitives/palette";
 import type { Engine } from "../useEngine";
@@ -20,56 +23,99 @@ import type { SourceSyncController } from "../useSourceSync";
 import { compileExample } from "./compileExample";
 import { CompilerSettingsCard } from "./CompilerSettings";
 import { SourceRow } from "./SourceConnect";
+import { UsageSource } from "./UsageSource";
 
 const sourceDefs = [
-  ["github", "GitHub", "클라우드 API"],
-  ["health_connect", "Health Connect", "Android · 기기 SDK"],
-  ["healthkit", "HealthKit", "iOS · 기기 SDK"],
+  ["github", "GitHub", "커밋과 병합된 PR"],
+  ["health_connect", "Health Connect", "Android 걸음 수와 수면"],
+  ["healthkit", "HealthKit", "iPhone 걸음 수와 수면"],
 ] as const;
+
 const events = [
-  ["1", "새 저장소 커밋 유입", "new_repo"],
-  ["2–3", "14일 누적 · 교차 분석", "advance_maturity_14d"],
-  ["3", "수면 급락 · 이상치 주입", "inject_anomaly"],
-  ["4", "월간 회고 뷰 합성", "compile_monthly_report"],
+  ["초기 유입", "새 저장소 커밋 유입", "new_repo"],
+  ["14일 누적", "14일 누적 · 교차 분석", "advance_maturity_14d"],
+  ["이상 징후", "수면 급락 · 이상치 주입", "inject_anomaly"],
+  ["월간 회고", "월간 회고 뷰 합성", "compile_monthly_report"],
 ] as const;
+
+const themeOptions: ReadonlyArray<readonly [UnikitColorScheme, string, string]> = [
+  ["light", "라이트", "밝은 바탕"],
+  ["dark", "다크", "어두운 바탕"],
+];
 
 const signalOptions = [
   ["cobalt", "코발트"],
   ["monochrome", "순수 흑백"],
 ] as const;
 
-function SignalModeCard({ engine, signalMode }: { engine: Engine; signalMode: string }) {
+function AppearanceCard({ engine, signalMode }: { engine: Engine; signalMode: string }) {
   const { client, busy, mutate } = engine;
+  const { colorScheme, setColorScheme } = useUnikitTheme();
+  const activeScheme: UnikitColorScheme = colorScheme === "dark" ? "dark" : "light";
+
   return (
-    <Card className="border-border bg-card py-5">
-      <CardHeader>
-        <CardTitle className="text-base">차트 시그널 색</CardTitle>
-        <CardDescription>
-          차트의 신호색을 고릅니다. 코발트 포인트가 기본이고 순수 흑백은 신호까지 흑백 톤으로 그립니다. 선택은 이
-          기기에 저장됩니다.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex-row flex-wrap gap-2">
-        {signalOptions.map(([mode, label]) => (
-          <Button
-            key={mode}
-            size="sm"
-            variant={signalMode === mode ? "default" : "outline"}
-            aria-pressed={signalMode === mode}
-            disabled={busy}
-            onPress={() =>
-              mutate(() => client.setSignalMode({ mode }), "차트 시그널 색을 저장했습니다.")
-            }
-          >
-            {label}
-          </Button>
-        ))}
-      </CardContent>
-    </Card>
+    <View className="gap-4">
+      <Card className="border-border bg-card py-5">
+        <CardHeader>
+          <CardTitle className="text-base">화면 테마</CardTitle>
+          <CardDescription>
+            앱 전체의 밝기를 선택합니다. 선택한 테마는 이 기기에 저장됩니다.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex-row flex-wrap gap-2">
+          {themeOptions.map(([scheme, label, desc]) => {
+            const active = activeScheme === scheme;
+            return (
+              <Button
+                key={scheme}
+                size="sm"
+                variant={active ? "default" : "outline"}
+                accessibilityRole="button"
+                accessibilityLabel={`${label} 테마 (${desc})`}
+                aria-pressed={active}
+                onPress={() => setColorScheme(scheme)}
+              >
+                {label}
+              </Button>
+            );
+          })}
+        </CardContent>
+      </Card>
+      <Card className="border-border bg-card py-5">
+        <CardHeader>
+          <CardTitle className="text-base">기본 차트 색상</CardTitle>
+          <CardDescription>
+            그래프와 링의 강조 색상을 고릅니다. 코발트가 기본이며, 순수 흑백은 모든 차트를
+            무채색으로 표시합니다.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex-row flex-wrap gap-2">
+          {signalOptions.map(([mode, label]) => (
+            <Button
+              key={mode}
+              size="sm"
+              variant={signalMode === mode ? "default" : "outline"}
+              accessibilityRole="button"
+              accessibilityLabel={`${label} 차트 색상`}
+              aria-pressed={signalMode === mode}
+              disabled={busy}
+              onPress={() =>
+                mutate(() => client.setSignalMode({ mode }), "차트 포인트 색상을 저장했습니다.")
+              }
+            >
+              {label}
+            </Button>
+          ))}
+        </CardContent>
+      </Card>
+    </View>
   );
 }
 
 export function GrowthLab({
+  isDesktop,
+  page,
+  open,
   snapshot,
   engine,
   compiler,
@@ -77,6 +123,9 @@ export function GrowthLab({
   healthConnect,
   githubClientId,
 }: {
+  isDesktop: boolean;
+  page?: string;
+  open: (page?: string) => void;
   snapshot: AppSnapshot;
   engine: Engine;
   compiler: CompilerController;
@@ -86,7 +135,9 @@ export function GrowthLab({
 }) {
   const { client, busy, mutate } = engine;
   const palette = useChartPalette();
+  const { colorScheme } = useUnikitTheme();
   const [loaded, setLoaded] = useState<{ at: AppSnapshot; payload: CompilerPayload }>();
+  const [showTools, setShowTools] = useState(false);
   const [result, setResult] = useState<string>();
   const payload = loaded?.at === snapshot ? loaded.payload : undefined;
   const github = snapshot.sources.some((m) => m.source === "github" && m.connected);
@@ -98,222 +149,364 @@ export function GrowthLab({
       (value) => {
         engine.setSnapshot(value.snapshot);
         setResult(
-          `${allowed ? "허용 위젯" : "제한 위젯"} · ${value.accepted ? "제안 등록됨" : "등록 거부됨"}${value.retried ? " (재시도)" : ""}${value.errors.length ? `\n${value.errors.join("\n")}` : ""}`,
+          `${allowed ? "허용 위젯" : "제한 위젯"} · ${value.accepted ? "인박스에 추가됨" : "거부됨"}${value.retried ? " (재시도)" : ""}${value.errors.length ? `\n${value.errors.join("\n")}` : ""}`,
         );
       },
     );
   }
 
+  const sources = [["usage", "API 사용량", "일일 비용과 AI 잔여 한도"], ...sourceDefs] as const;
+  const groups = [
+    {
+      title: "AI 디자인",
+      rows: [
+        {
+          id: "ai",
+          name: "AI 연결",
+          hint: compiler.state?.ready
+            ? `${compiler.state.settings.mode === "byok" ? "클라우드 API" : "개인 서버"} · ${compiler.state.settings.model}`
+            : "미연결 · 기기 프리셋 사용 중",
+          state: compiler.state?.ready ? "연결됨" : "연결하기",
+          active: Boolean(compiler.state?.ready),
+        },
+      ],
+    },
+    {
+      title: "데이터 연결",
+      rows: sources
+        .filter(
+          ([id]) =>
+            id !== "healthkit" ||
+            !healthConnect ||
+            snapshot.sources.some((s) => s.source === id && s.connected),
+        )
+        .map(([id, name, hint]) => {
+          const setting = snapshot.sourceSettings.find((s) => s.source === id);
+          const linked = snapshot.sources.some((s) => s.source === id && s.connected);
+          const state = !linked
+            ? id === "healthkit" || (id === "health_connect" && !healthConnect)
+              ? "샘플만 가능"
+              : "연결하기"
+            : !setting?.realData
+              ? "샘플"
+              : id === "usage"
+                ? setting.token
+                  ? "OpenRouter"
+                  : "직접 입력"
+                : "연결됨";
+          return { id, name, hint, state, active: linked };
+        }),
+    },
+    {
+      title: "환경설정",
+      rows: [
+        {
+          id: "appearance",
+          name: "화면",
+          hint: "라이트·다크 테마와 차트 포인트 색상",
+          state: `${colorScheme === "dark" ? "다크" : "라이트"} · ${snapshot.signalMode === "cobalt" ? "코발트" : "흑백"}`,
+          active: undefined,
+        },
+        {
+          id: "rules",
+          name: "목표와 예외",
+          hint: "저장된 목표값과 예외 기록 규칙",
+          state: `${snapshot.policies.length}개`,
+          active: undefined,
+        },
+        {
+          id: "advanced",
+          name: "개인정보 및 고급",
+          hint: "AI에 전달되는 요약 정보 확인",
+          state: "",
+          active: undefined,
+        },
+      ],
+    },
+  ];
+
+  if (!page) {
+    return (
+      <View className="w-full max-w-2xl self-center gap-6">
+        {groups.map((group) => (
+          <View key={group.title} className="gap-2">
+            <Text className="px-1 text-xs font-semibold text-muted-foreground">{group.title}</Text>
+            <View className="overflow-hidden rounded-2xl border border-border bg-card">
+              {group.rows.map(({ id, name, hint, state, active }, i) => (
+                <View key={id}>
+                  {i > 0 && <Separator />}
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={`${name} ${state}`}
+                    onPress={() => open(id)}
+                    className="flex-row items-center gap-3 px-5 py-4"
+                  >
+                    {active !== undefined && (
+                      <ChartSurface width={8} height={8}>
+                        <ChartCircle
+                          cx={4}
+                          cy={4}
+                          r={3.5}
+                          fill={active ? palette.signal : palette.border}
+                        />
+                      </ChartSurface>
+                    )}
+                    <View className="min-w-0 flex-1 gap-0.5">
+                      <Text className="text-base font-medium text-foreground">{name}</Text>
+                      {!!hint && <Text className="text-xs text-muted-foreground">{hint}</Text>}
+                    </View>
+                    {!!state && <Text className="text-sm text-muted-foreground">{state}</Text>}
+                    <Text className="text-xl text-muted-foreground">›</Text>
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          </View>
+        ))}
+      </View>
+    );
+  }
+
   return (
-    <View className="gap-4">
-      <Card className="border-border bg-card py-5">
-        <CardHeader>
-          <CardTitle className="text-base">데이터 소스 연결</CardTitle>
-          <CardDescription>
-            샘플로 먼저 시험하거나 실제 기록을 연결합니다. 실제 연결은 직접 선택할 때만 계정·건강 데이터
-            접근 권한을 요청합니다.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="gap-4">
-          {sourceDefs.map(([key, title], index) => {
-            const metrics = snapshot.sources.filter((metric) => metric.source === key);
-            const connected = metrics.some((metric) => metric.connected);
-            return (
-              <View key={key} className="gap-2.5">
-                {index > 0 && <Separator />}
-                <SourceRow
-                  sourceKey={key}
-                  title={title}
-                  channel={sourceDefs[index][2]}
-                  snapshot={snapshot}
-                  healthConnect={healthConnect}
-                  githubClientId={githubClientId}
-                  actions={{
-                    syncing: sourceSync.syncing,
-                    sync: sourceSync.sync,
-                    connectSample: () =>
-                      mutate(
-                        () =>
-                          connected
-                            ? client.disconnectSource({ source: key })
-                            : client.connectSource({ source: key, seedDays: 7 }),
-                        `${title} ${connected ? "연결을 해제했습니다." : "샘플을 연결했습니다."}`,
-                      ),
-                    disconnectReal: () =>
-                      mutate(async () => {
-                        const settings = snapshot.sourceSettings.find((item) => item.source === key);
-                        await client.updateSourceSettings({
-                          source: key,
-                          realData: false,
-                          account: "",
-                          token: "",
-                          repos: [],
-                          syncDays: settings?.syncDays ?? 30,
-                          autoSync: settings?.autoSync ?? true,
-                        });
-                        return client.disconnectSource({ source: key });
-                      }, `${title} 실제 연결을 해제했습니다.`),
-                    saveGithub: async (input) => {
-                      const next = await mutate(
-                        () => client.updateSourceSettings(input),
-                        `${title} 실제 연결 설정을 저장했습니다.`,
-                      );
-                      return next?.sourceSettings.find((item) => item.source === key);
-                    },
-                  }}
-                />
-              </View>
-            );
-          })}
-        </CardContent>
-      </Card>
-      <Card className="border-border bg-card py-5">
-        <CardHeader>
-          <CardTitle className="text-base">4단계 성장 시뮬레이터</CardTitle>
-          <CardDescription>
-            {`현재 Stage ${snapshot.evolutionStage} · 사건을 추가한 뒤 인박스에서 점선 드래프트 제안과 변경 내용을 확인하세요.`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="gap-3">
-          {events.map(([stage, label, eventKind]) => (
-            <View key={eventKind} className="flex-row flex-wrap items-center gap-2">
-              <Badge variant="outline">{`Stage ${stage}`}</Badge>
+    <View className="w-full max-w-2xl self-center gap-4">
+      {isDesktop && (
+        <View className="hidden flex-row md:flex">
+          <Button size="sm" variant="ghost" onPress={() => open()}>
+            ‹ 설정
+          </Button>
+        </View>
+      )}
+      {page === "ai" && <CompilerSettingsCard compiler={compiler} />}
+      {sources.some(([key]) => key === page) && (
+        <Card className="border-border bg-card py-5">
+          <CardContent className="gap-4">
+            {page === "usage" && <UsageSource engine={engine} sync={sourceSync} />}
+            {sourceDefs.map(([key, title], index) => {
+              if (key !== page) return null;
+              const metrics = snapshot.sources.filter((metric) => metric.source === key);
+              const connected = metrics.some((metric) => metric.connected);
+              return (
+                <View key={key} className="gap-2.5">
+                  <SourceRow
+                    sourceKey={key}
+                    title={title}
+                    channel={sourceDefs[index][2]}
+                    snapshot={snapshot}
+                    healthConnect={healthConnect}
+                    githubClientId={githubClientId}
+                    actions={{
+                      syncing: sourceSync.syncing,
+                      sync: sourceSync.sync,
+                      connectSample: () =>
+                        mutate(
+                          () =>
+                            connected
+                              ? client.disconnectSource({ source: key })
+                              : client.connectSource({ source: key, seedDays: 7 }),
+                          `${title} ${connected ? "연결을 해제했습니다." : "샘플을 연결했습니다."}`,
+                        ),
+                      disconnectReal: () =>
+                        mutate(async () => {
+                          const settings = snapshot.sourceSettings.find(
+                            (item) => item.source === key,
+                          );
+                          await client.updateSourceSettings({
+                            source: key,
+                            realData: false,
+                            account: "",
+                            token: "",
+                            repos: [],
+                            syncDays: settings?.syncDays ?? 30,
+                            autoSync: settings?.autoSync ?? true,
+                          });
+                          return client.disconnectSource({ source: key });
+                        }, `${title} 실제 연결을 해제했습니다.`),
+                      saveGithub: async (input) => {
+                        const next = await mutate(
+                          () => client.updateSourceSettings(input),
+                          `${title} 실제 연결 설정을 저장했습니다.`,
+                        );
+                        return next?.sourceSettings.find((item) => item.source === key);
+                      },
+                    }}
+                  />
+                </View>
+              );
+            })}
+          </CardContent>
+        </Card>
+      )}
+      {page === "advanced" && (
+        <>
+          <Card className="border-border bg-card py-5">
+            <CardHeader>
+              <CardTitle className="text-base">AI에 전달되는 요약 정보</CardTitle>
+              <CardDescription>
+                AI 연결을 사용할 때에도 원본 일일 기록이나 토큰은 외부로 나가지 않습니다. 아래
+                버튼을 눌러 실제 전달되는 지표 요약을 확인할 수 있어요.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="gap-3">
               <Button
                 size="sm"
-                variant="secondary"
+                variant="outline"
+                className="self-start"
                 disabled={busy}
                 onPress={() =>
-                  mutate(
-                    () => client.simulateGrowthEvent({ eventKind }),
-                    `${label} 평가를 마쳤습니다.`,
+                  engine.run(
+                    () => client.getCompilerPayload({}),
+                    (value) => setLoaded({ at: snapshot, payload: value }),
                   )
                 }
               >
-                {label}
+                전달 범위 확인
               </Button>
-            </View>
-          ))}
-          {snapshot.lastTriggers.map((trigger, i) => (
-            <Text
-              key={`${trigger.kind}:${i}`}
-              className="text-xs text-muted-foreground"
-            >{`${trigger.fired ? "발생" : "대기"} · ${trigger.reason}`}</Text>
-          ))}
-        </CardContent>
-      </Card>
-      <CompilerSettingsCard compiler={compiler} />
-      <Card className="border-border bg-card py-5">
-        <CardHeader>
-          <CardTitle className="text-base">컴파일러에 전달되는 정보</CardTitle>
-          <CardDescription>
-            원시 기록 대신 연결된 지표 요약과 적용 중인 정책을 확인합니다.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="gap-3">
-          <Button
-            size="sm"
-            variant="outline"
-            className="self-start"
-            disabled={busy}
-            onPress={() =>
-              engine.run(
-                () => client.getCompilerPayload({}),
-                (value) => setLoaded({ at: snapshot, payload: value }),
-              )
-            }
-          >
-            전달 범위 확인
-          </Button>
-          {payload && (
-            <View className="gap-2 rounded-lg border border-border bg-muted p-3">
-              <View className="flex-row">
-                <Badge
-                  variant={payload.rawTelemetryIncluded ? "destructive" : "secondary"}
-                >{`rawTelemetryIncluded: ${payload.rawTelemetryIncluded}`}</Badge>
-              </View>
-              {payload.connectedMetrics.length ? (
-                payload.connectedMetrics.map((m) => (
-                  <Text
-                    key={m.metricKey}
-                    className="text-xs text-foreground"
-                  >{`${m.displayName} · ${m.metricKey} · ${m.sampleDays}일 · 7일 평균 ${m.sevenDayAvg.toFixed(1)} ${m.unit}`}</Text>
-                ))
-              ) : (
-                <Text className="text-xs text-muted-foreground">연결된 스키마 없음</Text>
-              )}
-              <Text className="text-xs font-medium text-foreground">{`정책 ${payload.policyRules.length}개`}</Text>
-              {payload.policyRules.map((rule, i) => (
-                <Text key={i} className="text-xs text-muted-foreground">
-                  {rule}
-                </Text>
-              ))}
-            </View>
-          )}
-          <Separator />
-          <Text className="text-xs text-muted-foreground">
-            {github
-              ? "허용된 제안은 인박스에 점선 카드로 추가됩니다. OS 위젯에서 산점도는 허용되지 않습니다."
-              : "검증 예제에 사용할 GitHub 샘플을 먼저 연결하세요."}
-          </Text>
-          <View className="flex-row flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="secondary"
-              disabled={busy || !github}
-              onPress={() => submit(true)}
-            >
-              허용 위젯 제출
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy || !github}
-              onPress={() => submit(false)}
-            >
-              제한 위젯 제출
-            </Button>
-          </View>
-          {result && <Text className="text-xs text-foreground">{result}</Text>}
-        </CardContent>
-      </Card>
-      <Card className="border-border bg-card py-5">
-        <CardHeader>
-          <CardTitle className="text-base">{`학습된 사용자 정책 · ${snapshot.policies.length}`}</CardTitle>
-        </CardHeader>
-        <CardContent className="gap-3">
-          {snapshot.policies.length ? (
-            snapshot.policies.map((p) => (
-              <View key={p.id} className="flex-row items-center gap-3">
-                <View className="flex-1 gap-0.5">
-                  <Text className="text-sm font-medium text-foreground">{p.summary}</Text>
-                  <Text className="text-xs text-muted-foreground">
-                    {p.relatedMetricKeys.join(" · ")}
-                  </Text>
+              {payload && (
+                <View className="gap-2 rounded-lg border border-border bg-muted p-3">
+                  <View className="flex-row">
+                    <Badge variant={payload.rawTelemetryIncluded ? "destructive" : "secondary"}>
+                      {payload.rawTelemetryIncluded
+                        ? "원본 기록 포함됨"
+                        : "요약 통계만 전송 (원본 제외)"}
+                    </Badge>
+                  </View>
+                  {payload.connectedMetrics.length ? (
+                    payload.connectedMetrics.map((m) => (
+                      <Text
+                        key={m.metricKey}
+                        className="text-xs text-foreground"
+                      >{`${m.displayName} · ${m.sampleDays}일 · 7일 평균 ${measurement(m.sevenDayAvg, m.unit)}`}</Text>
+                    ))
+                  ) : (
+                    <Text className="text-xs text-muted-foreground">연결된 지표 없음</Text>
+                  )}
+                  <Text className="text-xs font-medium text-foreground">{`적용 중인 규칙 ${payload.policyRules.length}개`}</Text>
+                  {payload.policyRules.map((rule, i) => (
+                    <Text key={i} className="text-xs text-muted-foreground">
+                      {rule}
+                    </Text>
+                  ))}
                 </View>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={busy}
-                  accessibilityLabel={`${p.summary} 정책 삭제`}
-                  onPress={() =>
-                    mutate(
-                      () => client.removeUserPolicy({ policyId: p.id }),
-                      "정책을 삭제했습니다.",
-                    )
-                  }
-                >
-                  삭제
-                </Button>
-              </View>
-            ))
-          ) : (
-            <Text className="text-xs text-muted-foreground">
-              인박스에서 저장한 목표와 예외가 여기에 나타납니다.
-            </Text>
-          )}
-        </CardContent>
-      </Card>
-      <SignalModeCard engine={engine} signalMode={snapshot.signalMode} />
+              )}
+            </CardContent>
+          </Card>
+
+          <View className="gap-3">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="self-start"
+              onPress={() => setShowTools(!showTools)}
+            >
+              {showTools ? "시뮬레이션 · 진단 접기" : "시뮬레이션 · 진단 도구 ›"}
+            </Button>
+            {showTools && (
+              <Card className="border-border bg-card py-5">
+                <CardHeader>
+                  <CardTitle className="text-base">인박스 제안 시뮬레이션</CardTitle>
+                  <CardDescription>
+                    샘플 사건을 발생시키거나 제안 규칙 검증을 실행해 인박스 동작을 확인합니다.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="gap-3">
+                  {events.map(([badge, label, eventKind]) => (
+                    <View key={eventKind} className="flex-row flex-wrap items-center gap-2">
+                      <Badge variant="outline">{badge}</Badge>
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        disabled={busy}
+                        onPress={() =>
+                          mutate(
+                            () => client.simulateGrowthEvent({ eventKind }),
+                            `${label} 평가를 마쳤습니다.`,
+                          )
+                        }
+                      >
+                        {label}
+                      </Button>
+                    </View>
+                  ))}
+                  {snapshot.lastTriggers.map((trigger, i) => (
+                    <Text
+                      key={`${trigger.kind}:${i}`}
+                      className="text-xs text-muted-foreground"
+                    >{`${trigger.fired ? "제안 생성됨" : "대기"} · ${trigger.reason}`}</Text>
+                  ))}
+                  <Separator />
+                  <Text className="text-xs text-muted-foreground">
+                    {github
+                      ? "허용된 제안은 인박스에 추가되며, 홈 화면 위젯에서 지원하지 않는 차트는 자동으로 걸러집니다."
+                      : "검증 예제에 사용할 GitHub 샘플을 먼저 연결하세요."}
+                  </Text>
+                  <View className="flex-row flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      disabled={busy || !github}
+                      onPress={() => submit(true)}
+                    >
+                      허용 위젯 검증
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy || !github}
+                      onPress={() => submit(false)}
+                    >
+                      제한 위젯 검증
+                    </Button>
+                  </View>
+                  {result && <Text className="text-xs text-foreground">{result}</Text>}
+                </CardContent>
+              </Card>
+            )}
+          </View>
+        </>
+      )}
+      {page === "rules" && (
+        <Card className="border-border bg-card py-5">
+          <CardHeader>
+            <CardTitle className="text-base">{`목표와 예외 · ${snapshot.policies.length}`}</CardTitle>
+            <CardDescription>
+              위젯에서 설정한 목표값이나 예외 사유가 이곳에 저장됩니다.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="gap-3">
+            {snapshot.policies.length ? (
+              snapshot.policies.map((p) => (
+                <View key={p.id} className="flex-row items-center gap-3">
+                  <View className="flex-1 gap-0.5">
+                    <Text className="text-sm font-medium text-foreground">{p.summary}</Text>
+                    <Text className="text-xs text-muted-foreground">
+                      {p.relatedMetricKeys.join(" · ")}
+                    </Text>
+                  </View>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    accessibilityLabel={`${p.summary} 규칙 삭제`}
+                    onPress={() =>
+                      mutate(
+                        () => client.removeUserPolicy({ policyId: p.id }),
+                        "규칙을 삭제했습니다.",
+                      )
+                    }
+                  >
+                    삭제
+                  </Button>
+                </View>
+              ))
+            ) : (
+              <Text className="text-xs text-muted-foreground">
+                인박스나 위젯에서 저장한 목표와 예외가 여기에 나타납니다.
+              </Text>
+            )}
+          </CardContent>
+        </Card>
+      )}
+      {page === "appearance" && <AppearanceCard engine={engine} signalMode={snapshot.signalMode} />}
     </View>
   );
 }

@@ -1,5 +1,8 @@
 import type { AppSnapshot, HydratedArtifact, OneEngineClient } from "./contract";
 import { collectGithubSamples, type GithubDeps } from "./github";
+import { changeLabel, unitLabel } from "./metricDisplay";
+import { designOf, drawDesign } from "./design";
+import { readOpenRouter, usageSamples } from "./usage";
 
 export interface HomeWidget {
   onResume?(listener: () => void): () => void;
@@ -7,6 +10,38 @@ export interface HomeWidget {
   selected(): Promise<string[]>;
   select(id: string, card: string): Promise<string>;
   publish(id: string, card: string): Promise<void>;
+}
+
+export interface LayoutBlock {
+  kind: "value" | "chart" | "delta" | "date" | "text";
+  weight: number;
+  text?: string;
+}
+export type WidgetLayout = LayoutBlock[][];
+
+export function widgetLayout(item: HydratedArtifact): WidgetLayout | undefined {
+  const { view } = item.artifact;
+  const raw = view.props?.layout;
+  if (!raw || raw.length > 65536 || !supported.has(view.component)) return;
+  try {
+    const rows: WidgetLayout = JSON.parse(raw);
+    if (!Array.isArray(rows) || !rows.length || rows.flat().length > 128) return;
+    return rows.map((row) => {
+      if (!Array.isArray(row) || !row.length) throw new Error();
+      return row.map(({ kind, weight, text }) => {
+        if (
+          !["value", "chart", "delta", "date", "text"].includes(kind) ||
+          ![1, 2, 3].includes(weight)
+        )
+          throw new Error();
+        if (kind !== "text") return { kind, weight };
+        if (typeof text !== "string" || !text.trim() || [...text].length > 36) throw new Error();
+        return { kind, weight, text };
+      });
+    });
+  } catch {
+    return;
+  }
 }
 
 const supported = new Set(["MetricStatCard", "ProgressRing", "ActivityHeatmap"]);
@@ -24,12 +59,16 @@ export function homeCard(item: HydratedArtifact) {
     view.children.length
   )
     return undefined;
+  const layout = widgetLayout(item);
+  const design = designOf(item);
   return {
+    ...(design && { canvas: drawDesign(design, query) }),
+    ...(layout && { layout, delta: query.deltaPct, change: changeLabel(query) }),
     title: artifact.title,
     period: query.timeSeries.at(-1)?.date ?? "기간 내 기록 없음",
     kind: view.component,
     value: query.currentValue,
-    unit: query.unit,
+    unit: unitLabel(query.unit),
     goal: query.targetValue ?? 0,
     points:
       view.component === "ActivityHeatmap"
@@ -74,44 +113,62 @@ export async function refreshHomeWidget(
   let snapshot = await client.getSnapshot({});
   if (snapshot.dbPath === ":memory:") snapshot = await client.initStore({ dbPath: "" });
   if (requestedId && !selectedItem(snapshot, requestedId)) return false;
-  const github = snapshot.sourceSettings.find((s) => s.source === "github");
-  const remote = ids.filter((id) => {
-    const item = selectedItem(snapshot, id);
-    return (
-      github?.realData &&
-      github.autoSync &&
-      item &&
-      homeCard(item) &&
-      item.artifact.queries.some((q) => q.metricKey.startsWith("github."))
-    );
+  const groups = snapshot.sourceSettings.flatMap((settings) => {
+    if (
+      !settings.realData ||
+      !settings.autoSync ||
+      !(settings.source === "github" || (settings.source === "usage" && settings.token))
+    )
+      return [];
+    const remote = ids.filter((id) => {
+      const item = selectedItem(snapshot, id);
+      return (
+        item &&
+        homeCard(item) &&
+        item.artifact.queries.some((q) => q.metricKey.startsWith(`${settings.source}.`))
+      );
+    });
+    return remote.length ? [{ settings, remote }] : [];
   });
   await publishHomeWidget(
     home,
     snapshot,
-    ids.filter((id) => !remote.includes(id)),
+    ids.filter((id) => !groups.some((group) => group.remote.includes(id))),
   );
-  if (github && remote.length) {
-    const { samples } = await collectGithubSamples(
-      {
-        owner: github.account,
-        repos: github.repos,
-        token: github.token || undefined,
-        days: github.syncDays,
-      },
-      deps,
-    );
-    const active = await home.selected();
-    snapshot = await client.getSnapshot({});
-    const remaining = remote.filter((id) => active.includes(id) && selectedItem(snapshot, id));
-    const current = snapshot.sourceSettings.find((s) => s.source === "github");
-    if (
-      deps.signal?.aborted ||
-      !remaining.length ||
-      JSON.stringify(current) !== JSON.stringify(github)
-    )
-      return requestedId === undefined;
-    snapshot = await client.ingestSamples({ samples, runTriggers: false });
-    if (!deps.signal?.aborted) await publishHomeWidget(home, snapshot, remaining);
+  const results = await Promise.allSettled(
+    groups.map(async ({ settings, remote }) => {
+      const samples =
+        settings.source === "usage"
+          ? usageSamples(await readOpenRouter(settings.token, deps), deps.now)
+          : (
+              await collectGithubSamples(
+                {
+                  owner: settings.account,
+                  repos: settings.repos,
+                  token: settings.token || undefined,
+                  days: settings.syncDays,
+                },
+                deps,
+              )
+            ).samples;
+      const active = await home.selected();
+      const latest = await client.getSnapshot({});
+      const remaining = remote.filter((id) => active.includes(id) && selectedItem(latest, id));
+      const current = latest.sourceSettings.find((s) => s.source === settings.source);
+      if (
+        deps.signal?.aborted ||
+        !remaining.length ||
+        JSON.stringify(current) !== JSON.stringify(settings)
+      )
+        return requestedId === undefined;
+      const updated = await client.ingestSamples({ samples, runTriggers: false });
+      if (!deps.signal?.aborted) await publishHomeWidget(home, updated, remaining);
+      return true;
+    }),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+    if (!result.value) return false;
   }
   return !deps.signal?.aborted;
 }

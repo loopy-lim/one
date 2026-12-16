@@ -8,8 +8,11 @@
     "./contract": "./src/contract.ts",
     "./compiler": "./src/compiler.ts",
     "./github": "./src/github.ts",
+    "./metricDisplay": "./src/metricDisplay.ts",
+    "./design": "./src/design.ts",
     "./homeWidget": "./src/homeWidget.ts",
     "./sources": "./src/sources.ts",
+    "./usage": "./src/usage.ts",
     "./tauri": "./src/tauri.ts",
     "./react-native": "./src/react-native.ts",
     "./bun": "./src/bun.ts"

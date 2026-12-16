@@ -11,7 +11,7 @@ export function ActionAlertBanner({ query, onApplyPolicy }: VisualProps) {
       </Alert>
       {query.zScore != null && (
         <View className="flex-row">
-          <Badge variant="outline">{`Z-score ${query.zScore.toFixed(2)}`}</Badge>
+          <Badge variant="outline">{`평소 대비 편차 ${query.zScore.toFixed(2)}`}</Badge>
         </View>
       )}
       <View className="flex-row flex-wrap gap-2">

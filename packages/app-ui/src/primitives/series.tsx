@@ -1,14 +1,9 @@
 import { useMemo } from "react";
-import { Badge, cn } from "@unikit-bridge/ui";
-import {
-  ChartAreaSeries,
-  ChartBarSeries,
-  ChartContainer,
-  ChartReferenceLine,
-} from "@unikit-bridge/ui/chart";
+import { measurement, unitLabel } from "@one/core-client/metricDisplay";
+import { Badge } from "@unikit-bridge/ui";
+import { ChartAreaSeries, ChartContainer, ChartReferenceLine } from "@unikit-bridge/ui/chart";
 import { Text, View } from "@unikit-bridge/ui/primitives";
-import { barChartWidth } from "../renderer/layout";
-import { number, type VisualProps } from "./metric";
+import { type VisualProps } from "./metric";
 import { useChartPalette } from "./palette";
 
 function sampleTicks(labels: string[], maxTicks = 4): string[] {
@@ -33,17 +28,17 @@ export function TrendAgainstBaseline({ query }: VisualProps) {
     4,
   );
   const config = useMemo(
-    () => ({ value: { label: query.unit, color: palette.signal } }),
+    () => ({ value: { label: unitLabel(query.unit), color: palette.signal } }),
     [query.unit, palette.signal],
   );
   return (
     <View className="gap-2">
       <View className="flex-row flex-wrap items-center justify-between gap-2">
         {query.baselineValue != null && (
-          <Badge variant="outline">{`이동 평균 ${number(query.baselineValue)} ${query.unit}`}</Badge>
+          <Badge variant="outline">{`기간 평균 ${measurement(query.baselineValue, query.unit)}`}</Badge>
         )}
         {data.length > 0 && (
-          <Text className="text-xs text-muted-foreground">{`최소 ${number(minVal)} · 최대 ${number(maxVal)} ${query.unit}`}</Text>
+          <Text className="text-xs text-muted-foreground">{`최소 ${measurement(minVal, query.unit)} · 최대 ${measurement(maxVal, query.unit)}`}</Text>
         )}
       </View>
       {data.length ? (
@@ -76,69 +71,34 @@ export function TrendAgainstBaseline({ query }: VisualProps) {
   );
 }
 
-export function PeriodComparisonBar({ query, tier, width }: VisualProps) {
+export function PeriodComparisonBar({ query }: VisualProps) {
   const palette = useChartPalette();
-  const data = query.groupedSeries.map(({ group, value, isNew }) => ({
-    group,
-    known: isNew ? null : value,
-    added: isNew ? value : null,
-  }));
-  const added = query.groupedSeries.filter((item) => item.isNew).map((item) => item.group);
-  const config = useMemo(
-    () => ({
-      known: { label: "기존 항목", color: palette.neutral },
-      added: { label: "자동 추가", color: palette.signal },
-    }),
-    [palette.neutral, palette.signal],
-  );
-  const chartWidth = tier === "wide" ? barChartWidth(data.length, width) : undefined;
+  const groups = query.groupedSeries;
+  const peak = Math.max(0, ...groups.map(({ value }) => value));
+  if (!groups.length)
+    return <Text className="text-sm text-muted-foreground">비교할 항목이 없습니다.</Text>;
   return (
-    <View className="gap-2">
-      {added.length > 0 && (
-        <View className="flex-row flex-wrap items-center gap-2">
-          <Badge variant="secondary">자동 추가</Badge>
-          <Text className="text-xs font-medium text-foreground">{added.join(", ")}</Text>
-        </View>
-      )}
-      {data.length ? (
-        <View
-          className={cn("gap-2", chartWidth && "self-center")}
-          style={chartWidth ? { width: chartWidth } : undefined}
-        >
-          <ChartContainer
-            width={chartWidth ?? "fluid"}
-            height={144}
-            config={config}
-            data={data}
-            xKey="group"
-            accessibilityLabel={query.groupedSeries
-              .map((d) => `${d.group}: ${number(d.value)} ${query.unit}`)
-              .join(", ")}
-          >
-            <ChartBarSeries dataKey="known" />
-            <ChartBarSeries dataKey="added" />
-          </ChartContainer>
-          <View className="flex-row flex-wrap justify-between gap-2 px-1">
-            {query.groupedSeries.map((item) => (
-              <View key={item.group} className="flex-row items-center gap-1.5">
-                <Text
-                  className={
-                    item.isNew
-                      ? "text-xs font-semibold text-foreground"
-                      : "text-xs font-medium text-muted-foreground"
-                  }
-                >
-                  {item.group}
-                </Text>
-                <Text className="text-xs text-muted-foreground">{`${number(item.value)} ${query.unit}`}</Text>
-                {item.isNew && <Badge variant="outline">NEW</Badge>}
-              </View>
-            ))}
+    <View className="gap-4">
+      {groups.map(({ group, value, isNew }) => (
+        <View key={group} className="gap-1.5">
+          <View className="flex-row items-center gap-2">
+            <Text className="min-w-0 flex-1 text-sm font-medium text-foreground">{group}</Text>
+            {isNew && <Badge variant="secondary">자동 추가</Badge>}
+            <Text className="text-sm font-semibold text-foreground">
+              {measurement(value, query.unit)}
+            </Text>
+          </View>
+          <View className="h-2 overflow-hidden rounded-full bg-muted">
+            <View
+              className="h-2 rounded-full"
+              style={{
+                width: `${peak ? (Math.max(0, value) / peak) * 100 : 0}%`,
+                backgroundColor: isNew ? palette.signal : palette.neutral,
+              }}
+            />
           </View>
         </View>
-      ) : (
-        <Text className="text-sm text-muted-foreground">비교할 항목이 없습니다.</Text>
-      )}
+      ))}
     </View>
   );
 }

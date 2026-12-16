@@ -1008,7 +1008,7 @@ mod tests {
         }
         let reopened = Store::open(path)?;
         let catalog = reopened.catalog()?;
-        assert_eq!(catalog.len(), 4);
+        assert_eq!(catalog.len(), 6);
         let commits = catalog.iter().find(|item| item.key == COMMITS).unwrap();
         assert_eq!(commits.sample_count, 1);
         assert_eq!(commits.sample_days, 1);

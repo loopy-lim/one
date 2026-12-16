@@ -119,19 +119,27 @@ fn resolve_query(
         }
         _ => (Vec::new(), None),
     };
-    let target_value = engine.goal_target(&metric.key)?.or_else(|| {
-        artifact
-            .view
-            .props
-            .get("targetValue")
-            .and_then(|value| value.parse().ok())
-    });
+    let target_value = if metric.key == crate::domain::QUOTA_LEFT {
+        Some(100.0)
+    } else {
+        engine.goal_target(&metric.key)?.or_else(|| {
+            artifact
+                .view
+                .props
+                .get("targetValue")
+                .and_then(|value| value.parse().ok())
+        })
+    };
     let is_alert = artifact.view.component == Primitive::ActionAlertBanner.as_str();
     let suggested_actions = if is_alert {
         alert_actions(engine, &metric)?
     } else {
         Vec::new()
     };
+    let has_comparison = !current_window.is_empty()
+        && (!previous_window.is_empty()
+            || (aggregation == Aggregation::Latest && current_window.len() > 1))
+        && (previous != 0.0 || metric.unit == "%");
     let summary = summarize(
         engine,
         &metric,
@@ -140,6 +148,7 @@ fn resolve_query(
             range_days: range_days as u32,
             current,
             previous,
+            has_comparison,
             group_count: grouped_series.len(),
             window: &current_window,
         },
@@ -151,6 +160,7 @@ fn resolve_query(
         current_value: round2(current),
         previous_value: round2(previous),
         delta_pct: round2(percent_change(current, previous)),
+        has_comparison,
         target_value: target_value.map(round2),
         baseline_value: baseline.map(round2),
         z_score: z.map(round2),
@@ -348,6 +358,7 @@ struct SummaryInput<'a> {
     range_days: u32,
     current: f64,
     previous: f64,
+    has_comparison: bool,
     group_count: usize,
     window: &'a DailyPoints,
 }
@@ -362,33 +373,46 @@ fn summarize(
         range_days,
         current,
         previous,
+        has_comparison,
         group_count,
         window,
     } = *input;
     let current_window = window;
     let unit = unit_label(&metric.unit);
-    let value = format_value(current);
-    let change = format!("{:+.0}%", percent_change(current, previous));
-    if engine
-        .latest_policy(PolicyAction::GoalTarget, &metric.key)?
-        .is_some()
+    let value = if metric.unit == "USD" {
+        format!("{current:.2}")
+    } else {
+        format_value(current)
+    };
+    let change = if !has_comparison {
+        "비교 불가".to_owned()
+    } else if metric.unit == "%" {
+        format!("{:+.1}%p", current - previous)
+    } else {
+        format!("{:+.1}%", percent_change(current, previous))
+    };
+    if metric.key != crate::domain::QUOTA_LEFT
+        && engine
+            .latest_policy(PolicyAction::GoalTarget, &metric.key)?
+            .is_some()
     {
         let target = engine.goal_target(&metric.key)?.unwrap_or(0.0);
         return Ok(format!(
-            "목표 {target:.0}{unit} 중 {value}{unit} ({change})"
+            "목표 {}{unit} 중 {value}{unit} ({change})",
+            format_value(target)
         ));
     }
     let summary = match aggregation {
         Aggregation::Latest if group_count > 0 => {
             format!("최근 {value}{unit} · {group_count}개 그룹")
         }
-        Aggregation::Latest => format!("최근 {value}{unit} · 전일 대비 {change}"),
+        Aggregation::Latest => format!("최근 {value}{unit} · 이전 기록 대비 {change}"),
         Aggregation::Sum => format!("최근 {range_days}일 {value}{unit} · 이전 기간 대비 {change}"),
         Aggregation::Avg => format!("일평균 {value}{unit} · 이전 기간 대비 {change}"),
         Aggregation::Max => format!("최근 {range_days}일 최고 {value}{unit}"),
         Aggregation::Min => format!("최근 {range_days}일 최저 {value}{unit}"),
     };
-    if current_window.len() > 2 {
+    if aggregation == Aggregation::Latest && current_window.len() > 2 {
         let values: Vec<f64> = current_window.iter().map(|point| point.1).collect();
         if let Some(z) = z_score(current, &values[..values.len() - 1])
             && z.abs() >= 2.0
@@ -416,8 +440,24 @@ impl Engine {
             .map(|id| self.store.artifact(id))
             .transpose()?
             .flatten();
+        let mut display = artifact.clone();
+        if artifact.queries.iter().any(|query| {
+            Source::Usage
+                .metric_keys()
+                .contains(&query.metric_key.as_str())
+        }) {
+            let settings = self.source_settings(Source::Usage)?;
+            let label = if !settings.real_data {
+                "샘플"
+            } else if settings.token.is_empty() {
+                "직접 입력"
+            } else {
+                "OpenRouter"
+            };
+            display.title = format!("{label} · {}", display.title);
+        }
         Ok(HydratedArtifact {
-            artifact: artifact.clone(),
+            artifact: display,
             hydrated_queries,
             can_rollback: artifact.status == Status::Active.as_str()
                 && parent
@@ -513,6 +553,71 @@ impl Engine {
         artifact.status = Status::Active.as_str().to_string();
         artifact.confirmed_at = Some(self.today().to_string());
         self.store_artifact_update(&artifact)
+    }
+
+    fn board_versions(&self, id: &str) -> Result<Vec<GrowthArtifact>> {
+        let current = self.require_artifact(id)?;
+        if current.status != Status::Active.as_str()
+            || current.target != SurfaceTarget::AppPinned.as_str()
+        {
+            return Err(invalid("위젯이 변경됐습니다. 보드에서 다시 열어 주세요."));
+        }
+        let mut versions = vec![current];
+        while let Some(child) = versions.last() {
+            let Some(parent_id) = &child.parent_artifact_id else {
+                break;
+            };
+            let parent = self.require_artifact(parent_id)?;
+            if parent.status != Status::Archived.as_str()
+                || parent.version >= child.version
+                || parent.target != SurfaceTarget::AppPinned.as_str()
+            {
+                break;
+            }
+            versions.push(parent);
+        }
+        Ok(versions)
+    }
+
+    pub fn version_history(&self, id: &str) -> Result<crate::types::VersionHistory> {
+        let versions = self
+            .board_versions(id)?
+            .iter()
+            .map(|item| self.hydrate_artifact(item))
+            .collect::<Result<Vec<_>>>()?;
+        Ok(crate::types::VersionHistory { versions })
+    }
+
+    pub fn restore_version(&mut self, id: &str, version_id: &str) -> Result<()> {
+        let versions = self.board_versions(id)?;
+        let current = &versions[0];
+        let mut next = versions
+            .iter()
+            .skip(1)
+            .find(|item| item.id == version_id)
+            .ok_or_else(|| invalid("이 위젯의 이전 버전만 복원할 수 있습니다."))?
+            .clone();
+        for query in &next.queries {
+            if !self.catalog_item(&query.metric_key)?.connected {
+                return Err(invalid("이전 버전에 필요한 데이터 소스를 먼저 연결하세요."));
+            }
+        }
+        next.id = crate::hash::stable_id("restore", &[id, version_id]);
+        if self.store.artifact(&next.id)?.is_some() {
+            return Err(invalid(
+                "이미 복원된 버전입니다. 보드에서 다시 열어 주세요.",
+            ));
+        }
+        next.rationale = format!("v{}에서 복원", next.version);
+        next.version = current
+            .version
+            .checked_add(1)
+            .ok_or_else(|| invalid("버전 번호가 너무 큽니다."))?;
+        next.created_at = self.today().to_string();
+        next.parent_artifact_id = Some(id.into());
+        next.slot_order = current.slot_order;
+        self.hydrate_artifact(&next)?;
+        self.save_board_revision(&mut next)
     }
 
     pub fn rollback_artifact(&mut self, artifact_id: &str) -> Result<()> {

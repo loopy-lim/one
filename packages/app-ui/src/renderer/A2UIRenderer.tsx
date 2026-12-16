@@ -10,6 +10,10 @@ import { MetricStatCard, ProgressRing, type VisualProps } from "../primitives/me
 import { PeriodComparisonBar, TrendAgainstBaseline } from "../primitives/series";
 import { ActivityHeatmap, CorrelationScatter } from "../primitives/distribution";
 import { ActionAlertBanner } from "../primitives/ActionAlertBanner";
+import { widgetLayout } from "@one/core-client/homeWidget";
+import { designOf } from "@one/core-client/design";
+import { DesignCanvas } from "./DesignCanvas";
+import { LayoutGrid } from "./LayoutGrid";
 import { resolveQuery, supportsOsWidget } from "./bindings";
 import { cardTier, compositeColumns, type CardTier } from "./layout";
 
@@ -71,6 +75,11 @@ function RenderNode({
   }
   if (!query)
     return <Text className="text-sm text-muted-foreground">연결된 조회 결과가 없습니다.</Text>;
+  const design = node === item.artifact.view && designOf(item);
+  if (design) return <DesignCanvas query={query} design={design} />;
+  const rows = node === item.artifact.view && widgetLayout(item);
+  if (rows)
+    return <LayoutGrid compact={osWidget} rows={rows} query={query} component={node.component} />;
   const Component = visuals[node.component as SemanticPrimitiveId];
   return (
     <MeasuredVisual
@@ -115,9 +124,7 @@ export function A2UIRenderer({
                   : "border-t border-border pt-3",
               )}
               style={
-                wide
-                  ? { flexBasis: `${Math.trunc(100 / perRow - 2)}%`, flexGrow: 1 }
-                  : undefined
+                wide ? { flexBasis: `${Math.trunc(100 / perRow - 2)}%`, flexGrow: 1 } : undefined
               }
             >
               {child.props.title && (

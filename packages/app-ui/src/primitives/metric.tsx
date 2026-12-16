@@ -3,6 +3,7 @@ import { Badge } from "@unikit-bridge/ui";
 import { ChartContainer, ChartLineSeries, ChartPath, ChartSurface } from "@unikit-bridge/ui/chart";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import type { HydratedQueryResult, SuggestedAction } from "@one/core-client/contract";
+import { amount, changeLabel, measurement, unitLabel } from "@one/core-client/metricDisplay";
 import type { CardTier } from "../renderer/layout";
 import { useChartPalette } from "./palette";
 
@@ -48,7 +49,7 @@ export function MetricStatCard({ query, tier }: VisualProps) {
           : "flex-row flex-wrap items-baseline justify-between gap-2"
       }
     >
-      <View className="flex-row items-baseline gap-1.5">
+      <View className="min-w-0 flex-row flex-wrap items-baseline gap-1.5">
         <Text
           className={
             tier === "compact"
@@ -56,11 +57,14 @@ export function MetricStatCard({ query, tier }: VisualProps) {
               : "text-4xl font-bold tracking-tight text-foreground"
           }
         >
-          {number(query.currentValue)}
+          {amount(query.currentValue, query.unit)}
+          {query.unit === "%" ? "%" : ""}
         </Text>
-        <Text className="text-sm text-muted-foreground">{query.unit}</Text>
+        {query.unit !== "%" && (
+          <Text className="text-sm text-muted-foreground">{unitLabel(query.unit)}</Text>
+        )}
       </View>
-      <Badge variant="secondary">{`${query.deltaPct > 0 ? "+" : ""}${number(query.deltaPct)}%`}</Badge>
+      <Badge variant="secondary">{changeLabel(query)}</Badge>
     </View>
   );
   if (wide)
@@ -78,7 +82,7 @@ export function MetricStatCard({ query, tier }: VisualProps) {
   );
 }
 
-function progressArc(fraction: number, size: number) {
+export function progressArc(fraction: number, size: number) {
   const center = size / 2;
   const radius = center - 5;
   if (fraction >= 1)
@@ -90,19 +94,18 @@ function progressArc(fraction: number, size: number) {
 export function ProgressRing({ query, tier }: VisualProps) {
   const palette = useChartPalette();
   const size = tier === "wide" ? 80 : 64;
-  const percent =
-    query.targetValue != null && query.targetValue > 0
+  const remaining = query.metricKey === "usage.ai.quota.remaining";
+  const percent = remaining
+    ? query.currentValue
+    : query.targetValue != null && query.targetValue > 0
       ? Math.round((100 * query.currentValue) / query.targetValue)
       : null;
   const fraction = Math.max(0, Math.min(1, (percent ?? 0) / 100));
+  const label = percent == null ? "목표 미설정" : `${remaining ? "잔여율" : "달성률"} ${percent}%`;
   return (
     <View className="gap-3">
       <View className="flex-row items-center gap-4">
-        <ChartSurface
-          width={size}
-          height={size}
-          accessibilityLabel={percent == null ? "목표 미설정" : `달성률 ${percent}%`}
-        >
+        <ChartSurface width={size} height={size} accessibilityLabel={label}>
           <ChartPath d={progressArc(1, size)} strokeWidth={6} fill="none" stroke={palette.muted} />
           {fraction > 0 && (
             <ChartPath
@@ -123,13 +126,17 @@ export function ProgressRing({ query, tier }: VisualProps) {
           >
             {percent == null ? "목표 미설정" : `${percent}%`}
           </Text>
-          <Text className="text-sm text-muted-foreground">{`${number(query.currentValue)} / ${query.targetValue == null ? "—" : number(query.targetValue)} ${query.unit}`}</Text>
+          <Text className="text-sm text-muted-foreground">
+            {remaining
+              ? "사용 가능"
+              : `${amount(query.currentValue, query.unit)} / ${query.targetValue == null ? "—" : measurement(query.targetValue, query.unit)}`}
+          </Text>
         </View>
       </View>
       {percent != null && (
         <View
           accessibilityRole="progressbar"
-          accessibilityLabel={`달성률 ${percent}%`}
+          accessibilityLabel={label}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(fraction * 100)}

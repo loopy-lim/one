@@ -51,8 +51,7 @@ export function compositeColumns(count: number, width: number) {
 }
 
 export function heatmapLayout(tier: CardTier, weeks: number, width: number) {
-  if (tier === "compact") return { pitch: 10, sideBySide: false };
-  const pitch = Math.min(
+  const pitch = tier === "compact" ? 12 : Math.min(
     tier === "wide" ? 22 : 15,
     Math.max(15, Math.trunc((width - 186) / Math.max(1, weeks))),
   );
@@ -64,11 +63,6 @@ export function scatterSize(tier: CardTier, width: number) {
   if (tier !== "wide" || width <= 0) return { width: 244, height: 132 };
   const wide = Math.min(480, Math.max(244, Math.round(width)));
   return { width: wide, height: Math.round(Math.min(200, Math.max(132, wide * 0.54))) };
-}
-
-export function barChartWidth(groups: number, width: number) {
-  const fit = 56 + Math.max(1, groups) * 94;
-  return width > 0 ? Math.min(width, fit) : fit;
 }
 
 const primitiveNames: Record<SemanticPrimitiveId, string> = {

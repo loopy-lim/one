@@ -221,7 +221,8 @@ export function SourceRow({
       )}
       {isHealth && realCapable && !real && (
         <Text className="text-xs text-muted-foreground">
-          하루 걸음·수면 합계를 이 기기에 저장합니다. 성장 컴파일러를 사용하면 요약 통계가 설정한 모델 서버로 전송됩니다.
+          하루 걸음·수면 합계를 이 기기에 저장합니다. AI 연결을 사용하면 요약 통계만 설정한 모델
+          서버로 전송됩니다.
         </Text>
       )}
       {isGithub && editing && (

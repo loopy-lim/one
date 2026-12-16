@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@unikit-bridge/ui";
 import { syncGithub, syncHealthConnect, type HealthConnectConnector, type SourceSyncResult } from "@one/core-client/sources";
+import { syncUsage } from "@one/core-client/usage";
 import type { Engine } from "./useEngine";
 
 const labels: Record<string, string> = {
   github: "GitHub",
   health_connect: "Health Connect",
+  usage: "OpenRouter",
 };
 
 export interface SourceSyncController {
@@ -39,6 +41,9 @@ export function useSourceSync(engine: Engine, healthConnect?: HealthConnectConne
         result = settings?.realData
           ? await syncGithub(current.client, settings)
           : failed(source, "GitHub 실제 연결 설정이 없습니다");
+      } else if (source === "usage" && settings) {
+        const updated = await syncUsage(current.client, settings);
+        result = { source, outcome: "accepted", detail: "API 비용과 AI 잔여 한도를 갱신했습니다.", snapshot: updated };
       } else if (source === "health_connect") {
         result = healthConnect
           ? await syncHealthConnect(current.client, healthConnect, settings?.syncDays ?? 30)
@@ -70,8 +75,8 @@ export function useSourceSync(engine: Engine, healthConnect?: HealthConnectConne
       for (const item of snapshot.sourceSettings) {
         if (!active) return;
         if (!item.realData || !item.autoSync) continue;
-        if (item.source === "github") {
-          await sync("github", true);
+        if (item.source === "github" || item.source === "usage") {
+          await sync(item.source, true);
         } else if (item.source === "health_connect" && healthConnect) {
           const granted = await healthConnect.hasAccess().catch(() => false);
           if (active && granted) await sync("health_connect", true);

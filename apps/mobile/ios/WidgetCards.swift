@@ -10,17 +10,17 @@ enum WidgetCards {
     return [id: card]
   }
 
-  static var initialID: String? { defaults?.string(forKey: "id") }
+  static var initialID: String? {
+    let cards = all
+    if let id = defaults?.string(forKey: "id"), cards[id] != nil { return id }
+    return cards.keys.sorted().first
+  }
 
   static func save(_ id: String, card: String) {
     var cards = all
     if card.isEmpty { cards.removeValue(forKey: id) } else { cards[id] = card }
-    if cards.isEmpty {
-      defaults?.removeObject(forKey: "id")
-    } else if initialID == nil {
-      defaults?.set(id, forKey: "id")
-    }
     defaults?.set(cards, forKey: "cards")
+    defaults?.set(initialID, forKey: "id")
     defaults?.removeObject(forKey: "card")
   }
 }

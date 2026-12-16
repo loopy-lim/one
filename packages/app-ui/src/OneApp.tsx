@@ -8,16 +8,15 @@ import {
   AlertTitle,
   Badge,
   Button,
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
   Separator,
   Skeleton,
-  Tabs,
-  TabsContent,
-  TabsList,
-  TabsTrigger,
   Toaster,
   toast,
   UnikitThemeProvider,
-  useUnikitTheme,
   type UnikitColorScheme,
 } from "@unikit-bridge/ui";
 import { ChartCircle, ChartPath, ChartSurface } from "@unikit-bridge/ui/chart";
@@ -32,6 +31,7 @@ import { SignalModeProvider, useChartPalette } from "./primitives/palette";
 import { WidgetComposer } from "./surfaces/WidgetComposer";
 import { Feed, Pinned, Widgets } from "./surfaces/Artifacts";
 import { GrowthLab } from "./surfaces/GrowthLab";
+import { VersionHistory } from "./surfaces/VersionHistory";
 import { useEngine, type Engine } from "./useEngine";
 import { useCompiler, type CompilerController } from "./useCompiler";
 import { useSourceSync, type SourceSyncController } from "./useSourceSync";
@@ -48,81 +48,251 @@ export interface OneAppProps {
   githubClientId?: string;
 }
 
-const tabs = [
+type SurfaceKey = "pinned" | "chat" | "feed" | "widgets" | "lab" | "versions";
+
+const desktopRoutes = [
   ["pinned", "보드", "오늘의 보드"],
-  ["feed", "인박스", "성장 인박스"],
-  ["widgets", "OS 위젯", "OS 위젯 미리보기"],
-  ["lab", "소스 & 랩", "소스 & 성장 랩"],
+  ["chat", "대화", "위젯 만들기"],
+  ["feed", "인박스", "받은 제안"],
+  ["widgets", "홈 위젯", "홈 화면 위젯"],
+  ["lab", "설정", "설정"],
 ] as const;
+
+const surfaceTitles: Record<SurfaceKey, string> = {
+  pinned: "오늘의 보드",
+  chat: "위젯 만들기",
+  feed: "인박스",
+  widgets: "홈 화면 위젯",
+  lab: "설정",
+  versions: "버전 기록",
+};
+
+const validSurfaces = new Set<SurfaceKey>(["pinned", "chat", "feed", "widgets", "lab", "versions"]);
 
 const sourceLabels = [
   ["github", "GitHub"],
   ["health_connect", "Health Connect"],
   ["healthkit", "HealthKit"],
+  ["usage", "API 사용량"],
 ] as const;
 
-function ThemeIconButton({
-  colorScheme,
-  onPress,
+const navPaths = {
+  pinned: "M3 3h7v10H3z M14 3h7v6h-7z M3 17h7v4H3z M14 13h7v8h-7z",
+  chat: "M7 4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-6l-6 3v-4a4 4 0 0 1-2-3V8a4 4 0 0 1 4-4z M8 10h8 M8 14h5",
+  feed: "M3 13l4-9h10l4 9v7H3z M3 13h5l2 3h4l2-3h5",
+  widgets:
+    "M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M8 7h8v5H8z M8 15h3",
+  lab: "M3 7h4m5 0h9 M3 17h9m5 0h4 M7 7a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0 M12 17a2.5 2.5 0 1 0 5 0a2.5 2.5 0 1 0-5 0",
+};
+
+const menuIconPath = "M2 4h12 M2 8h12 M2 12h12";
+
+function CompactNavigationBar({
+  settingsDetail,
+  surface,
+  unread,
+  isDesktop,
+  go,
+  onOpenMenu,
 }: {
-  colorScheme: UnikitColorScheme;
-  onPress: () => void;
+  surface: SurfaceKey;
+  unread: number;
+  isDesktop: boolean;
+  go: (next: SurfaceKey, id?: string) => void;
+  settingsDetail: boolean;
+  onOpenMenu: () => void;
 }) {
   const palette = useChartPalette();
-  const isDark = colorScheme === "dark";
+  const isBoard = surface === "pinned";
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={isDark ? "라이트 모드로 전환" : "다크 모드로 전환"}
-      onPress={onPress}
-      className="size-9 items-center justify-center rounded-full bg-muted"
+    <View
+      className={
+        isDesktop
+          ? "border-b border-border bg-background md:hidden"
+          : "border-b border-border bg-background"
+      }
     >
-      <View pointerEvents="none">
-        <ChartSurface width={14} height={14}>
-          <ChartPath
-            d="M7 2.25 A4.75 4.75 0 1 1 6.99 2.25 Z"
-            fill="none"
-            stroke={palette.mutedForeground}
-            strokeWidth={1.4}
-          />
-          <ChartPath
-            d={isDark ? "M7 2.25 A4.75 4.75 0 0 0 7 11.75 Z" : "M7 2.25 A4.75 4.75 0 0 1 7 11.75 Z"}
-            fill={palette.mutedForeground}
-          />
-        </ChartSurface>
+      <View className="w-full max-w-5xl flex-row items-center justify-between gap-2 self-center px-4 py-2.5">
+        {isBoard ? (
+          <Text
+            accessibilityRole="heading"
+            className="min-w-0 flex-1 text-xl font-semibold tracking-tight text-foreground"
+          >
+            오늘의 보드
+          </Text>
+        ) : (
+          <Button size="sm" variant="ghost" onPress={() => go(settingsDetail ? "lab" : "pinned")}>
+            {settingsDetail ? "‹ 설정" : "‹ 보드"}
+          </Button>
+        )}
+        <View className="flex-row items-center gap-2">
+          {isBoard && (
+            <Button size="sm" onPress={() => go("chat")}>
+              새 위젯
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="outline"
+            accessibilityLabel={unread > 0 ? `메뉴, 읽지 않은 제안 ${unread}건` : "메뉴"}
+            onPress={onOpenMenu}
+          >
+            <ChartSurface width={16} height={16}>
+              <ChartPath
+                d={menuIconPath}
+                fill="none"
+                stroke={palette.foreground}
+                strokeWidth={1.8}
+              />
+            </ChartSurface>
+            메뉴
+            {unread > 0 && <Badge variant="secondary">{`${unread}`}</Badge>}
+          </Button>
+        </View>
       </View>
-    </Pressable>
+    </View>
+  );
+}
+
+function NavigationMenuDialog({
+  open,
+  onOpenChange,
+  surface,
+  unread,
+  go,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  surface: SurfaceKey;
+  unread: number;
+  go: (next: SurfaceKey, id?: string) => void;
+}) {
+  const palette = useChartPalette();
+  const items = [
+    ...(surface !== "pinned"
+      ? [
+          {
+            key: "pinned" as const,
+            label: "오늘의 보드",
+            hint: "고정한 위젯 보기",
+            badge: 0,
+          },
+        ]
+      : []),
+    ...(surface !== "chat" && surface !== "pinned"
+      ? [{ key: "chat" as const, label: "새 위젯", hint: "대화로 위젯 만들기", badge: 0 }]
+      : []),
+    {
+      key: "feed" as const,
+      label: "인박스",
+      hint: "도착한 위젯 제안",
+      badge: unread,
+    },
+    {
+      key: "widgets" as const,
+      label: "홈 위젯",
+      hint: "홈 화면 위젯 미리보기",
+      badge: 0,
+    },
+    {
+      key: "lab" as const,
+      label: "설정",
+      hint: "AI 연결 · 데이터 · 화면 테마",
+      badge: 0,
+    },
+  ];
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-sm gap-3 rounded-2xl p-5">
+        <DialogHeader>
+          <DialogTitle>메뉴</DialogTitle>
+        </DialogHeader>
+        <View className="overflow-hidden rounded-xl border border-border bg-card">
+          {items.map((item, index) => {
+            const active = surface === item.key;
+            return (
+              <View key={item.key}>
+                {index > 0 && <Separator />}
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    item.badge > 0 ? `${item.label}, 읽지 않은 제안 ${item.badge}건` : item.label
+                  }
+                  aria-current={active ? "page" : undefined}
+                  onPress={() => {
+                    onOpenChange(false);
+                    go(item.key);
+                  }}
+                  className={
+                    active
+                      ? "flex-row items-center gap-3 bg-muted px-4 py-3.5"
+                      : "flex-row items-center gap-3 px-4 py-3.5"
+                  }
+                >
+                  <ChartSurface width={24} height={24}>
+                    <ChartPath
+                      d={navPaths[item.key]}
+                      fill="none"
+                      stroke={active ? palette.foreground : palette.mutedForeground}
+                      strokeWidth={active ? 2 : 1.6}
+                    />
+                  </ChartSurface>
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text
+                      className={
+                        active
+                          ? "text-sm font-semibold text-foreground"
+                          : "text-sm font-medium text-foreground"
+                      }
+                    >
+                      {item.label}
+                    </Text>
+                    <Text className="text-xs text-muted-foreground">{item.hint}</Text>
+                  </View>
+                  {item.badge > 0 ? (
+                    <Badge>{`${item.badge}`}</Badge>
+                  ) : (
+                    <Text className="text-lg text-muted-foreground">›</Text>
+                  )}
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 function DesktopRail({
-  tab,
+  surface,
   unread,
   snapshot,
-  colorScheme,
+  compiler,
   onSelect,
-  onToggleTheme,
 }: {
-  tab: string;
+  surface: SurfaceKey;
   unread: number;
   snapshot?: AppSnapshot;
-  colorScheme: UnikitColorScheme;
-  onSelect: (next: string) => void;
-  onToggleTheme: () => void;
+  compiler: CompilerController;
+  onSelect: (next: SurfaceKey) => void;
 }) {
   const palette = useChartPalette();
+  const railSurface = surface === "versions" ? "pinned" : surface;
   return (
     <View className="hidden w-56 justify-between border-r border-border bg-card p-5 md:flex">
       <View className="gap-6">
-        <Text className="text-2xl font-bold tracking-tight text-foreground">One</Text>
         <View className="gap-1">
-          {tabs.map(([key, name]) => {
-            const active = tab === key;
+          {desktopRoutes.map(([key, name]) => {
+            const active = railSurface === key;
             return (
               <Pressable
                 key={key}
                 accessibilityRole="button"
-                accessibilityLabel={key === "feed" && unread > 0 ? `${name}, 읽지 않은 제안 ${unread}건` : name}
+                accessibilityLabel={
+                  key === "feed" && unread > 0 ? `${name}, 읽지 않은 제안 ${unread}건` : name
+                }
                 aria-current={active ? "page" : undefined}
                 onPress={() => onSelect(key)}
                 className={
@@ -131,15 +301,25 @@ function DesktopRail({
                     : "flex-row items-center justify-between rounded-lg px-3 py-2.5"
                 }
               >
-                <Text
-                  className={
-                    active
-                      ? "text-sm font-semibold text-foreground"
-                      : "text-sm font-medium text-muted-foreground"
-                  }
-                >
-                  {name}
-                </Text>
+                <View className="flex-row items-center gap-2.5">
+                  <ChartSurface width={24} height={24}>
+                    <ChartPath
+                      d={navPaths[key]}
+                      fill="none"
+                      stroke={active ? palette.foreground : palette.mutedForeground}
+                      strokeWidth={active ? 2 : 1.6}
+                    />
+                  </ChartSurface>
+                  <Text
+                    className={
+                      active
+                        ? "text-sm font-semibold text-foreground"
+                        : "text-sm font-medium text-muted-foreground"
+                    }
+                  >
+                    {name}
+                  </Text>
+                </View>
                 {key === "feed" && unread > 0 && <Badge>{`${unread}`}</Badge>}
               </Pressable>
             );
@@ -148,35 +328,50 @@ function DesktopRail({
       </View>
       <View className="gap-4">
         <Separator />
-        {snapshot && (
-          <View className="gap-1.5">
-            {sourceLabels.map(([key, label]) => {
-              const metrics = snapshot.sources.filter((m) => m.source === key);
-              const connected = metrics.some((m) => m.connected);
-              const days = metrics.reduce((n, m) => Math.max(n, m.sampleDays), 0);
-              return (
-                <View key={key} className="flex-row items-center justify-between gap-2">
-                  <View className="flex-row items-center gap-2">
-                    <ChartSurface width={8} height={8}>
-                      <ChartCircle
-                        cx={4}
-                        cy={4}
-                        r={3}
-                        fill={connected ? palette.signal : palette.border}
-                      />
-                    </ChartSurface>
-                    <Text className="text-xs text-muted-foreground">{label}</Text>
-                  </View>
-                  <Text className="text-xs text-muted-foreground">
-                    {connected ? `${days}일` : "미연결"}
-                  </Text>
-                </View>
-              );
-            })}
+        <View className="gap-2">
+          <View className="flex-row items-center justify-between gap-2">
+            <View className="flex-row items-center gap-2">
+              <ChartSurface width={8} height={8}>
+                <ChartCircle
+                  cx={4}
+                  cy={4}
+                  r={3}
+                  fill={compiler.state?.ready ? palette.signal : palette.border}
+                />
+              </ChartSurface>
+              <Text className="text-xs font-medium text-muted-foreground">AI 연결</Text>
+            </View>
+            <Text className="text-xs text-muted-foreground">
+              {compiler.state?.ready ? "연결됨" : "프리셋"}
+            </Text>
           </View>
-        )}
-        <View className="flex-row justify-end">
-          <ThemeIconButton colorScheme={colorScheme} onPress={onToggleTheme} />
+          {snapshot && (
+            <View className="gap-1.5">
+              {sourceLabels.map(([key, label]) => {
+                const metrics = snapshot.sources.filter((m) => m.source === key);
+                const connected = metrics.some((m) => m.connected);
+                const days = metrics.reduce((n, m) => Math.max(n, m.sampleDays), 0);
+                return (
+                  <View key={key} className="flex-row items-center justify-between gap-2">
+                    <View className="flex-row items-center gap-2">
+                      <ChartSurface width={8} height={8}>
+                        <ChartCircle
+                          cx={4}
+                          cy={4}
+                          r={3}
+                          fill={connected ? palette.signal : palette.border}
+                        />
+                      </ChartSurface>
+                      <Text className="text-xs text-muted-foreground">{label}</Text>
+                    </View>
+                    <Text className="text-xs text-muted-foreground">
+                      {connected ? `${days}일` : "미연결"}
+                    </Text>
+                  </View>
+                );
+              })}
+            </View>
+          )}
         </View>
       </View>
     </View>
@@ -184,8 +379,9 @@ function DesktopRail({
 }
 
 function SurfaceSection({
-  tabKey,
+  surface,
   title,
+  isDesktop,
   snapshot,
   engine,
   compiler,
@@ -197,8 +393,9 @@ function SurfaceSection({
   go,
   selected,
 }: {
-  tabKey: (typeof tabs)[number][0];
+  surface: SurfaceKey;
   title: string;
+  isDesktop: boolean;
   snapshot: AppSnapshot;
   engine: Engine;
   compiler: CompilerController;
@@ -210,25 +407,70 @@ function SurfaceSection({
   go: (next: string, id?: string) => void;
   selected?: string;
 }) {
+  const hasPinned = snapshot.pinned.some((item) => item.artifact.status === "active");
+  const showGenericHeading =
+    surface !== "pinned" &&
+    surface !== "chat" &&
+    surface !== "versions" &&
+    !(surface === "lab" && selected);
   return (
     <View className="gap-4">
-      <Text
-        accessibilityRole="heading"
-        className="text-xl font-semibold tracking-tight text-foreground"
-      >
-        {title}
-      </Text>
-      {tabKey === "pinned" ? (
+      {surface === "pinned" && isDesktop && (
+        <View className="hidden flex-row items-center justify-between gap-3 md:flex">
+          <Text
+            accessibilityRole="heading"
+            className="text-xl font-semibold tracking-tight text-foreground"
+          >
+            {title}
+          </Text>
+          {hasPinned && (
+            <Button size="sm" variant="outline" onPress={() => go("chat")}>
+              새 위젯
+            </Button>
+          )}
+        </View>
+      )}
+      {showGenericHeading && (
+        <Text
+          accessibilityRole="heading"
+          className="text-xl font-semibold tracking-tight text-foreground"
+        >
+          {title}
+        </Text>
+      )}
+      {surface === "pinned" ? (
         <Pinned snapshot={snapshot} engine={engine} go={go} selected={selected} />
-      ) : tabKey === "feed" ? (
+      ) : surface === "chat" ? (
+        <WidgetComposer
+          key={selected ?? "new"}
+          parentId={selected}
+          engine={engine}
+          compiler={compiler}
+          go={go}
+          sharePrompt={sharePrompt}
+        />
+      ) : surface === "versions" ? (
+        <VersionHistory
+          artifactId={selected ?? ""}
+          snapshot={snapshot}
+          engine={engine}
+          isDesktop={isDesktop}
+          onBack={() => go("pinned")}
+          onEdit={(id) => go("chat", id)}
+        />
+      ) : surface === "feed" ? (
         <Feed snapshot={snapshot} engine={engine} go={go} />
-      ) : tabKey === "widgets" ? (
-        <>
-          <WidgetComposer engine={engine} compiler={compiler} go={go} sharePrompt={sharePrompt} />
-          <Widgets homeWidget={homeWidget} snapshot={snapshot} openPinned={(id) => go("pinned", id)} />
-        </>
+      ) : surface === "widgets" ? (
+        <Widgets
+          homeWidget={homeWidget}
+          snapshot={snapshot}
+          openPinned={(id) => go("pinned", id)}
+        />
       ) : (
         <GrowthLab
+          isDesktop={isDesktop}
+          page={selected}
+          open={(page) => go("lab", page)}
           snapshot={snapshot}
           engine={engine}
           compiler={compiler}
@@ -268,23 +510,23 @@ function Workspace({
       });
     }
   }, [homeWidget, snapshot]);
-  const { colorScheme, toggleColorScheme } = useUnikitTheme();
-  const resolvedScheme: UnikitColorScheme = colorScheme === "dark" ? "dark" : "light";
-  const [tab, setTab] = useState<(typeof tabs)[number][0]>("pinned");
+  const [surface, setSurface] = useState<SurfaceKey>("pinned");
   const [selected, setSelected] = useState<string>();
+  const [menuOpen, setMenuOpen] = useState(false);
   const [read, setRead] = useState<Set<string>>(() => new Set());
   const scroll = useRef<BridgeScrollViewRef>(null);
   const feed = snapshot?.autoFeed;
   const keyOf = (id: string, version: number) => `${id}:${version}`;
   useEffect(() => {
-    if (tab === "feed" && feed)
+    if (surface === "feed" && feed)
       setRead(new Set(feed.map(({ artifact }) => keyOf(artifact.id, artifact.version))));
-  }, [tab, feed]);
+  }, [surface, feed]);
   const unread =
     feed?.filter(({ artifact }) => !read.has(keyOf(artifact.id, artifact.version))).length ?? 0;
   function go(next: string, id?: string) {
-    const valid = tabs.find(([key]) => key === next)?.[0] ?? "pinned";
-    setTab(valid);
+    const valid = validSurfaces.has(next as SurfaceKey) ? (next as SurfaceKey) : "pinned";
+    setMenuOpen(false);
+    setSurface(valid);
     setSelected(id);
     scroll.current?.scrollTo({ y: 0, animated: false });
   }
@@ -298,85 +540,73 @@ function Workspace({
       >
         {isDesktop && (
           <DesktopRail
-            tab={tab}
+            surface={surface}
             unread={unread}
             snapshot={snapshot}
-            colorScheme={resolvedScheme}
+            compiler={compiler}
             onSelect={(next) => go(next)}
-            onToggleTheme={toggleColorScheme}
           />
         )}
-        <ScrollView ref={scroll} className="min-h-0 flex-1" keyboardShouldPersistTaps="handled">
-          <View className="w-full max-w-5xl self-center gap-5 px-4 pb-12 pt-4 md:px-8 md:pt-7">
-            <View
-              className={
-                isDesktop
-                  ? "flex-row items-center justify-between gap-2 border-b border-border pb-3.5 md:hidden"
-                  : "flex-row items-center justify-between gap-2 border-b border-border pb-3.5"
-              }
-            >
-              <Text className="text-3xl font-bold tracking-tight text-foreground">One</Text>
-              <ThemeIconButton colorScheme={resolvedScheme} onPress={toggleColorScheme} />
+        <View className="min-h-0 flex-1 bg-background">
+          {snapshot && (
+            <CompactNavigationBar
+              settingsDetail={surface === "lab" && !!selected}
+              surface={surface}
+              unread={unread}
+              isDesktop={isDesktop}
+              go={go}
+              onOpenMenu={() => setMenuOpen(true)}
+            />
+          )}
+          <ScrollView ref={scroll} className="min-h-0 flex-1" keyboardShouldPersistTaps="handled">
+            <View className="w-full max-w-5xl self-center gap-5 px-4 pb-12 pt-4 md:px-8 md:pt-7">
+              {error && (
+                <Alert variant="destructive" className="border-border bg-card">
+                  <AlertTitle>요청을 완료하지 못했습니다</AlertTitle>
+                  <AlertDescription>{error}</AlertDescription>
+                  {!snapshot && (
+                    <Button size="sm" variant="outline" onPress={engine.retry}>
+                      다시 열기
+                    </Button>
+                  )}
+                </Alert>
+              )}
+              {!snapshot && !error && (
+                <View className="gap-3">
+                  <Text className="text-sm text-muted-foreground">로컬 저장소 여는 중…</Text>
+                  <Skeleton className="h-5 w-1/3" />
+                  <Skeleton className="h-28 w-full" />
+                </View>
+              )}
+              {snapshot && (
+                <SurfaceSection
+                  surface={surface}
+                  title={surfaceTitles[surface]}
+                  isDesktop={isDesktop}
+                  snapshot={snapshot}
+                  engine={engine}
+                  compiler={compiler}
+                  sourceSync={sourceSync}
+                  healthConnect={healthConnect}
+                  githubClientId={githubClientId}
+                  sharePrompt={sharePrompt}
+                  homeWidget={homeWidget}
+                  go={go}
+                  selected={selected}
+                />
+              )}
             </View>
-            {error && (
-              <Alert variant="destructive" className="border-border bg-card">
-                <AlertTitle>요청을 완료하지 못했습니다</AlertTitle>
-                <AlertDescription>{error}</AlertDescription>
-                {!snapshot && (
-                  <Button size="sm" variant="outline" onPress={engine.retry}>
-                    다시 열기
-                  </Button>
-                )}
-              </Alert>
-            )}
-            {!snapshot && !error && (
-              <View className="gap-3">
-                <Text className="text-sm text-muted-foreground">로컬 저장소 여는 중…</Text>
-                <Skeleton className="h-5 w-1/3" />
-                <Skeleton className="h-28 w-full" />
-              </View>
-            )}
-            {snapshot && (
-              <Tabs value={tab} onValueChange={go} className="gap-5">
-                <TabsList
-                  variant="line"
-                  className={
-                    isDesktop
-                      ? "h-auto w-full flex-row items-stretch self-stretch justify-start gap-0 p-0 web:w-full md:hidden"
-                      : "h-auto w-full flex-row items-stretch self-stretch justify-start gap-0 p-0 web:w-full"
-                  }
-                >
-                  {tabs.map(([key, name]) => (
-                    <TabsTrigger key={key} value={key} className="min-h-11 flex-1 px-1 sm:px-2">
-                      {name}
-                      {key === "feed" && unread > 0 && (
-                        <Text className="text-xs font-bold text-foreground">{` (${unread})`}</Text>
-                      )}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-                {tabs.map(([key, , title]) => (
-                  <TabsContent key={key} value={key} className="gap-4">
-                    <SurfaceSection
-                      tabKey={key}
-                      title={title}
-                      snapshot={snapshot}
-                      engine={engine}
-                      compiler={compiler}
-                      sourceSync={sourceSync}
-                      healthConnect={healthConnect}
-                      githubClientId={githubClientId}
-                      sharePrompt={sharePrompt}
-                      homeWidget={homeWidget}
-                      go={go}
-                      selected={selected}
-                    />
-                  </TabsContent>
-                ))}
-              </Tabs>
-            )}
-          </View>
-        </ScrollView>
+          </ScrollView>
+        </View>
+        {snapshot && (
+          <NavigationMenuDialog
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            surface={surface}
+            unread={unread}
+            go={go}
+          />
+        )}
         <Toaster />
       </View>
     </SignalModeProvider>

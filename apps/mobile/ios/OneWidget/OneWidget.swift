@@ -10,6 +10,79 @@ struct Card: Decodable {
   let goal: Double
   let points: [Double]
   let period: String?
+  var canvas: Design? = nil
+  var layout: [[Block]]? = nil
+  var delta: Double? = nil
+  var change: String? = nil
+
+  struct Block: Decodable {
+    let kind: String
+    let weight: Int
+    let text: String?
+  }
+}
+
+struct Design: Decodable, View {
+  let background: String
+  let layers: [Layer]
+  struct Layer: Decodable {
+    let kind, color: String
+    let x, y, w, h: CGFloat
+    let text: String?
+    let size, radius, fraction: CGFloat?
+    let bold: Bool?
+    let points: [CGFloat]?
+  }
+
+  private func ink(_ hex: String) -> Color {
+    let rgb = Int(hex.dropFirst(), radix: 16) ?? 0
+    return Color(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+  }
+
+  var body: some View {
+    Canvas { context, size in
+      let scale = min(size.width / 360, size.height / 200)
+      context.translateBy(x: (size.width - 360 * scale) / 2, y: (size.height - 200 * scale) / 2)
+      context.scaleBy(x: scale, y: scale)
+      context.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: 360, height: 200), cornerRadius: 16), with: .color(ink(background)))
+      for l in layers {
+        var ctx = context
+        let rect = CGRect(x: l.x, y: l.y, width: l.w, height: l.h)
+        let color = ink(l.color)
+        ctx.clip(to: Path(rect))
+        switch l.kind {
+        case "rect": ctx.fill(Path(roundedRect: rect, cornerRadius: l.radius ?? 0), with: .color(color))
+        case "ring":
+          let radius = min(l.w, l.h) * 0.45
+          for (value, alpha) in [(1.0, 0.2), (Double(l.fraction ?? 0), 1.0)] {
+            var path = Path()
+            path.addArc(center: CGPoint(x: rect.midX, y: rect.midY), radius: radius, startAngle: .degrees(-90), endAngle: .degrees(value * 360 - 90), clockwise: false)
+            ctx.stroke(path, with: .color(color.opacity(alpha)), lineWidth: radius * 0.18)
+          }
+        case "line", "bars":
+          let points = l.points ?? []
+          var path = Path()
+          for (i, v) in points.enumerated() {
+            if l.kind == "bars" {
+              let step = l.w / CGFloat(points.count)
+              let bar = CGRect(x: l.x + CGFloat(i) * step, y: l.y + l.h * (1-v), width: step * 0.72, height: l.h * v)
+              ctx.fill(Path(roundedRect: bar, cornerRadius: 3), with: .color(color))
+            } else if points.count == 1 {
+              ctx.fill(Path(ellipseIn: CGRect(x: rect.midX-3, y: rect.midY-3, width: 6, height: 6)), with: .color(color))
+            } else {
+              let p = CGPoint(x: l.x + 2 + CGFloat(i) * (l.w-4) / CGFloat(points.count-1), y: l.y + 2 + (1-v) * (l.h-4))
+              if i == 0 { path.move(to: p) } else { path.addLine(to: p) }
+            }
+          }
+          ctx.stroke(path, with: .color(color), lineWidth: 2.6)
+        default:
+          let label = Text(l.text ?? "").font(.system(size: l.size ?? 12, weight: l.bold == true ? .bold : .medium)).foregroundColor(color)
+          let centered = l.kind == "delta"
+          ctx.draw(label, at: CGPoint(x: centered ? rect.midX : rect.minX, y: rect.midY), anchor: centered ? .center : .leading)
+        }
+      }
+    }.aspectRatio(1.8, contentMode: .fit)
+  }
 }
 
 struct Entry: TimelineEntry {
@@ -47,7 +120,7 @@ struct ChooseCard: WidgetConfigurationIntent {
 struct Provider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> Entry {
     Entry(card: Card(title: "최근 7일 커밋", kind: "MetricStatCard", value: 24,
-                     unit: "commits", goal: 0, points: [1, 3, 2, 6, 5, 3, 4], period: nil))
+                     unit: "커밋", goal: 0, points: [1, 3, 2, 6, 5, 3, 4], period: nil))
   }
 
   func current(_ configuration: ChooseCard) -> Entry {
@@ -71,13 +144,54 @@ struct CardView: View {
     VStack(alignment: .leading, spacing: 6) {
       if let card = entry.card {
         Text(card.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+        if let design = card.canvas {
+          design
+        } else if let rows = card.layout {
+          ForEach(rows.indices, id: \.self) { index in
+            let row = rows[index]
+            GeometryReader { bounds in
+              let total = CGFloat(max(1, row.reduce(0) { $0 + $1.weight }))
+              let available = max(0, bounds.size.width - CGFloat(row.count - 1) * 4)
+              HStack(spacing: 4) {
+                ForEach(row.indices, id: \.self) { column in
+                  let block = row[column]
+                  Group {
+                    switch block.kind {
+                    case "value": value(card)
+                    case "chart": graphic(card)
+                    case "delta": Text(card.change ?? "\((card.delta ?? 0).formatted())%")
+                    case "date": Text(card.period ?? "")
+                    default: Text(block.text ?? "")
+                    }
+                  }.font(.caption).minimumScaleFactor(0.5)
+                    .frame(width: available * CGFloat(block.weight) / total, height: bounds.size.height)
+                }
+              }
+            }
+          }
+        } else {
+          value(card)
+          graphic(card)
+          if let period = card.period { Text(period).font(.caption2).foregroundStyle(.secondary) }
+        }
+      } else {
+        Text("One").font(.headline)
+        Text("One에서 위젯 선택").font(.caption)
+      }
+    }.lineLimit(1).privacySensitive().containerBackground(.background, for: .widget)
+  }
+
+  private func value(_ card: Card) -> some View {
         HStack(spacing: 4) {
-          Text(card.value, format: .number.precision(.fractionLength(0...2))).font(.title.bold())
-          if card.kind == "ProgressRing" {
+          Text(card.value.formatted(.number.precision(.fractionLength(card.unit == "USD" ? 2...2 : 0...2))) + (card.unit == "%" ? "%" : "")).font(.title.bold())
+          if card.kind == "ProgressRing" && card.unit != "%" {
             Text("/ \(card.goal.formatted())").font(.headline)
           }
-          Text(card.unit).font(.caption)
+          if card.unit != "%" { Text(card.unit).font(.caption) }
         }.minimumScaleFactor(0.5)
+  }
+
+  private func graphic(_ card: Card) -> some View {
         Canvas { context, size in
           let ink = Color.blue
           if card.kind == "ProgressRing" {
@@ -107,12 +221,6 @@ struct CardView: View {
             }
           }
         }
-        if let period = card.period { Text(period).font(.caption2).foregroundStyle(.secondary) }
-      } else {
-        Text("One").font(.headline)
-        Text("One에서 위젯 선택").font(.caption)
-      }
-    }.lineLimit(1).privacySensitive().containerBackground(.background, for: .widget)
   }
 }
 

@@ -27,6 +27,11 @@ import {
 } from "../compilerText";
 import type { CompilerController } from "../useCompiler";
 
+const providers = [
+  { name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4.1-mini" },
+  { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4.1-mini" },
+];
+
 const plainInput = { autoCapitalize: "none", autoCorrect: false } as Record<string, unknown>;
 
 function textOf(cause: unknown) {
@@ -38,18 +43,40 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
   const [draft, setDraft] = useState<CompilerDraft>();
   const [message, setMessage] = useState<string>();
   const [probing, setProbing] = useState(false);
+  const [advanced, setAdvanced] = useState(false);
+  const [confirmRemoval, setConfirmRemoval] = useState(false);
+  const provider = draft?.mode === "byok" && providers.find((p) => p.baseUrl === draft.baseUrl);
   const savedKey = state ? `saved:${state.settings.updatedAt}` : undefined;
+
   useEffect(() => {
     if (!state) return;
     setDraft(compilerDraftOf(state.settings));
     setMessage(undefined);
   }, [savedKey]);
+
   const saved = state ? compilerDraftOf(state.settings) : undefined;
   const dirty = !!draft && !!saved && !sameCompilerDraft(draft, saved);
   const idle = running === "idle";
+  const canSave =
+    !!draft &&
+    dirty &&
+    idle &&
+    !probing &&
+    !!draft.baseUrl.trim() &&
+    !!draft.model.trim() &&
+    (draft.mode !== "byok" || !!draft.apiKey.trim());
 
   function set<K extends keyof CompilerDraft>(key: K, value: CompilerDraft[K]) {
-    setDraft((previous) => (previous ? { ...previous, [key]: value } : previous));
+    setMessage(undefined);
+    setDraft((previous) =>
+      previous
+        ? {
+            ...previous,
+            [key]: value,
+            ...(key === "baseUrl" && previous.baseUrl !== value ? { apiKey: "" } : {}),
+          }
+        : previous,
+    );
   }
 
   async function save() {
@@ -63,16 +90,20 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
         autoGrow: draft.autoGrow,
       });
       toast.success(
-        "컴파일러 설정을 저장했습니다.",
+        "AI 연결 설정을 저장했습니다.",
         next.ready ? undefined : { description: next.issues.join(" · ") },
       );
     } catch (cause) {
-      toast.error("컴파일러 설정을 저장하지 못했습니다.", { description: textOf(cause) });
+      toast.error("설정을 저장하지 못했습니다.", { description: textOf(cause) });
     }
   }
 
   async function check() {
     if (!draft || !state) return;
+    if (!draft.baseUrl.trim()) {
+      setMessage("먼저 서버 주소를 입력해 주세요.");
+      return;
+    }
     setProbing(true);
     try {
       setMessage(await compiler.probe({ ...state.settings, ...draft }));
@@ -91,17 +122,37 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
     }
   }
 
+  const missingHint =
+    draft && dirty
+      ? !draft.baseUrl.trim()
+        ? "서버 주소를 입력하세요."
+        : !draft.model.trim()
+          ? "모델 이름을 입력하세요."
+          : draft.mode === "byok" && !draft.apiKey.trim()
+            ? "API 키를 입력하세요."
+            : undefined
+      : undefined;
+
   return (
     <Card className="border-border bg-card py-5">
-      <CardHeader>
-        <CardTitle className="text-base">성장 컴파일러</CardTitle>
+      <CardHeader className="gap-2">
+        <View className="flex-row flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-base">AI 연결</CardTitle>
+          <Badge variant={state?.ready ? "secondary" : "outline"}>
+            {state?.ready
+              ? `${state.settings.mode === "byok" ? "클라우드" : "개인 서버"} · 연결됨`
+              : "미연결 · 기기 프리셋"}
+          </Badge>
+        </View>
         <CardDescription>
-          연결된 지표 요약을 모델로 보내 새 위젯이나 업그레이드를 제안받습니다. 원시 기록은
-          보내지 않습니다.
+          연결한 AI 모델과 대화하며 위젯을 자유롭게 디자인할 수 있습니다. 연결하지 않아도 기기 내
+          프리셋으로 기본 위젯은 바로 만들 수 있어요.
         </CardDescription>
       </CardHeader>
-      <CardContent className="gap-3">
-        {!draft && <Text className="text-xs text-muted-foreground">컴파일러 설정을 불러오는 중…</Text>}
+      <CardContent className="gap-3.5">
+        {!draft && (
+          <Text className="text-xs text-muted-foreground">AI 연결 정보를 불러오는 중…</Text>
+        )}
         {draft && (
           <>
             <ToggleGroup
@@ -109,8 +160,16 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
               variant="outline"
               size="sm"
               value={draft.mode}
-              onValueChange={(mode) => mode && set("mode", mode)}
-              accessibilityLabel="컴파일러 연결 방식"
+              onValueChange={(mode) => {
+                if (!mode || mode === draft.mode) return;
+                setMessage(undefined);
+                setDraft(
+                  mode === saved?.mode
+                    ? saved
+                    : { mode, baseUrl: "", apiKey: "", model: "", autoGrow: false },
+                );
+              }}
+              accessibilityLabel="AI 연결 방식"
             >
               {COMPILER_MODES.map(([mode, label]) => (
                 <ToggleGroupItem key={mode} value={mode}>
@@ -118,28 +177,68 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
-            <Text className="text-xs text-muted-foreground">{modeHint(draft.mode)}</Text>
+            {draft.mode === "byok" && (
+              <View className="flex-row flex-wrap gap-2">
+                {providers.map((p) => (
+                  <Button
+                    key={p.name}
+                    variant={provider === p ? "default" : "outline"}
+                    size="sm"
+                    onPress={() => {
+                      if (provider === p) return;
+                      setMessage(undefined);
+                      setDraft({
+                        ...draft,
+                        baseUrl: p.baseUrl,
+                        model: p.model,
+                        apiKey: "",
+                        autoGrow: false,
+                      });
+                    }}
+                  >
+                    {p.name}
+                  </Button>
+                ))}
+                <Button
+                  size="sm"
+                  variant={!provider ? "default" : "outline"}
+                  onPress={() => {
+                    if (provider) {
+                      setMessage(undefined);
+                      setDraft({ ...draft, baseUrl: "", model: "", apiKey: "", autoGrow: false });
+                    }
+                  }}
+                >
+                  직접 입력
+                </Button>
+              </View>
+            )}
+            <Text className="text-xs text-muted-foreground">
+              {provider ? `${provider.name} (${provider.baseUrl})` : modeHint(draft.mode)}
+            </Text>
+            {!provider && (
+              <Field>
+                <FieldLabel>서버 주소</FieldLabel>
+                <Input
+                  {...plainInput}
+                  nativeID="compiler-address"
+                  accessibilityLabel="서버 주소"
+                  value={draft.baseUrl}
+                  onChangeText={(baseUrl) => set("baseUrl", baseUrl)}
+                  inputMode="url"
+                  placeholder={addressPlaceholder(draft.mode)}
+                />
+              </Field>
+            )}
             <Field>
-              <FieldLabel>주소</FieldLabel>
-              <Input
-                {...plainInput}
-                nativeID="compiler-address"
-                accessibilityLabel="컴파일러 주소"
-                value={draft.baseUrl}
-                onChangeText={(baseUrl) => set("baseUrl", baseUrl)}
-                inputMode="url"
-                placeholder={addressPlaceholder(draft.mode)}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>모델</FieldLabel>
+              <FieldLabel>모델 이름</FieldLabel>
               <Input
                 {...plainInput}
                 nativeID="compiler-model"
-                accessibilityLabel="컴파일러 모델"
+                accessibilityLabel="모델 이름"
                 value={draft.model}
                 onChangeText={(model) => set("model", model)}
-                placeholder="서버에 올라간 모델 이름"
+                placeholder={draft.mode === "byok" ? "예: gpt-4.1-mini" : "예: qwen2.5-7b-instruct"}
               />
             </Field>
             <Field>
@@ -147,47 +246,118 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
               <Input
                 {...plainInput}
                 nativeID="compiler-key"
-                accessibilityLabel="컴파일러 API 키"
+                accessibilityLabel="API 키"
                 value={draft.apiKey}
                 onChangeText={(apiKey) => set("apiKey", apiKey)}
                 secureTextEntry
-                placeholder={draft.mode === "byok" ? "발급받은 키" : "인증이 없는 로컬 서버는 비워두세요"}
+                placeholder={
+                  draft.mode === "byok" ? "발급받은 API 키" : "인증이 없는 로컬 서버는 비워두세요"
+                }
               />
             </Field>
-            <View className="flex-row items-center justify-between gap-3">
-              <View className="flex-1 gap-0.5">
-                <Text className="text-sm font-medium text-foreground">자동 성장</Text>
-                <Text className="text-xs text-muted-foreground">
-                  성장 사건이 생기면 컴파일러에 자동으로 요청합니다
-                </Text>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              onPress={() => setAdvanced(!advanced)}
+            >
+              {advanced
+                ? "자동 제안 설정 접기"
+                : `위젯 자동 제안 · ${draft.autoGrow ? "켜짐" : "꺼짐"} ›`}
+            </Button>
+            {advanced && (
+              <View className="gap-3 rounded-xl border border-border bg-muted p-3.5">
+                <View className="flex-row items-center justify-between gap-3">
+                  <View className="flex-1 gap-0.5">
+                    <Text className="text-sm font-medium text-foreground">위젯 자동 제안</Text>
+                    <Text className="text-xs text-muted-foreground">
+                      새 기록이 쌓이면 연결된 AI에 지표 요약을 보내 인박스용 제안을 받습니다.
+                      클라우드 API 사용 시 요금이 발생할 수 있어요.
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="위젯 자동 제안"
+                    checked={draft.autoGrow}
+                    onCheckedChange={(autoGrow) => set("autoGrow", autoGrow)}
+                  />
+                </View>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="self-start"
+                  disabled={!idle || dirty || !state?.ready}
+                  onPress={grow}
+                >
+                  지금 제안받아 보기
+                </Button>
               </View>
-              <Switch
-                accessibilityLabel="자동 성장"
-                checked={draft.autoGrow}
-                onCheckedChange={(autoGrow) => set("autoGrow", autoGrow)}
-              />
-            </View>
-            <View className="flex-row flex-wrap gap-2">
-              <Button size="sm" disabled={!dirty || !idle} onPress={save}>
-                저장
-              </Button>
-              <Button size="sm" variant="outline" disabled={!idle || probing} onPress={check}>
-                {probing ? "확인 중…" : "연결 확인"}
+            )}
+            <View className="flex-row flex-wrap items-center gap-2">
+              <Button size="sm" disabled={!canSave} onPress={save}>
+                {!dirty && state?.ready ? "저장됨" : "저장"}
               </Button>
               <Button
                 size="sm"
-                variant="secondary"
-                disabled={!idle || dirty || !state?.ready}
-                onPress={grow}
+                variant="outline"
+                disabled={!idle || probing || !draft.baseUrl.trim()}
+                onPress={check}
               >
-                지금 성장
+                {probing ? "확인 중…" : "연결 확인"}
               </Button>
             </View>
+            {missingHint && <Text className="text-xs text-muted-foreground">{missingHint}</Text>}
           </>
         )}
-        {message && <Text className="text-xs text-foreground">{message}</Text>}
+        {state?.ready &&
+          (confirmRemoval ? (
+            <View className="gap-2 rounded-xl border border-border bg-muted p-3">
+              <Text className="text-sm text-foreground">
+                이 기기에서 AI 서버 주소와 키를 지우고 기기 프리셋 모드로 전환할까요?
+              </Text>
+              <View className="flex-row gap-2">
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={!idle || probing}
+                  onPress={async () => {
+                    try {
+                      await compiler.save({
+                        mode: "local",
+                        baseUrl: "",
+                        apiKey: "",
+                        model: "",
+                        autoGrow: false,
+                      });
+                      setConfirmRemoval(false);
+                      toast.success("AI 연결을 해제했습니다.");
+                    } catch (e) {
+                      toast.error(textOf(e));
+                    }
+                  }}
+                >
+                  연결 해제
+                </Button>
+                <Button size="sm" variant="outline" onPress={() => setConfirmRemoval(false)}>
+                  취소
+                </Button>
+              </View>
+            </View>
+          ) : (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="self-start"
+              disabled={!idle || probing}
+              onPress={() => setConfirmRemoval(true)}
+            >
+              연결 정보 지우기
+            </Button>
+          ))}
+        {message && <Text className="text-xs font-medium text-foreground">{message}</Text>}
         {!idle && (
-          <Badge variant="secondary">{running === "auto" ? "자동 성장 요청 중" : "컴파일 요청 중"}</Badge>
+          <Badge variant="secondary">
+            {running === "auto" ? "자동 제안 생성 중" : "AI 요청 중"}
+          </Badge>
         )}
         {state?.lastRun && (
           <Text className="text-xs text-muted-foreground">{`마지막 요청 · ${describeRun(state.lastRun)}`}</Text>
@@ -195,15 +365,17 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
         {state &&
           (state.ready
             ? state.settings.autoGrow && (
-                <Text className="text-xs text-muted-foreground">{`자동 성장 켜짐 · 오늘 자동 요청 ${state.autoRunsToday}회`}</Text>
+                <Text className="text-xs text-muted-foreground">{`위젯 자동 제안 켜짐 · 오늘 자동 요청 ${state.autoRunsToday}회`}</Text>
               )
-            : state.issues.map((issue) => (
-                <Text key={issue} className="text-xs text-muted-foreground">
+            : !!state.settings.baseUrl &&
+              !dirty &&
+              state.issues.map((issue) => (
+                <Text key={issue} className="text-xs text-destructive">
                   {issue}
                 </Text>
               )))}
         <Text className="text-xs text-muted-foreground">
-          설정과 API 키는 이 기기의 앱 저장소에 보관됩니다.
+          서버 주소와 API 키는 이 기기의 앱 저장소에만 보관됩니다.
         </Text>
       </CardContent>
     </Card>

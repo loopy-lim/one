@@ -13,8 +13,8 @@ export type CompilerDraft = Pick<
 >;
 
 export const COMPILER_MODES: ReadonlyArray<readonly [CompilerMode, string]> = [
-  ["local", "내 주소"],
-  ["byok", "BYOK"],
+  ["local", "개인 서버"],
+  ["byok", "클라우드 API"],
 ];
 
 const outcomeLabels: Record<CompilerRunOutcome, string> = {
@@ -100,10 +100,10 @@ export function describeGrowth(result: CompilerGrowthResult): {
       };
     case "rejected":
       return {
-        title: "컴파일러의 제안이 등록 거부되었습니다.",
+        title: "AI가 만든 위젯이 검증을 통과하지 못했습니다.",
         description: result.errors.join("\n"),
       };
     default:
-      return { title: "컴파일 요청에 실패했습니다.", description: result.detail };
+      return { title: "AI에 위젯을 요청하지 못했습니다.", description: result.detail };
   }
 }

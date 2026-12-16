@@ -18,7 +18,7 @@ fn json_snapshot(
     json(package, name, input)
 }
 
-const COMMANDS: [&str; 20] = [
+const COMMANDS: [&str; 23] = [
     "applyUserPolicy",
     "confirmArtifact",
     "connectSource",
@@ -33,12 +33,15 @@ const COMMANDS: [&str; 20] = [
     "recordSourceSync",
     "removeUserPolicy",
     "reorderPinned",
+    "restoreVersion",
     "rollbackArtifact",
     "setSignalMode",
     "simulateGrowthEvent",
     "submitCompiledArtifact",
     "updateCompilerSettings",
     "updateSourceSettings",
+    "versionHistory",
+    "widgetChat",
 ];
 
 #[test]
@@ -59,7 +62,7 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
         .unwrap();
     assert_eq!(snapshot.db_path, ":memory:");
     assert!(snapshot.auto_feed.is_empty());
-    assert_eq!(snapshot.sources.len(), 4);
+    assert_eq!(snapshot.sources.len(), 6);
     assert_eq!(snapshot.signal_mode, "cobalt");
 
     let snapshot = json_snapshot(
@@ -204,7 +207,7 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
     assert_eq!(settings.sync_days, 90);
     assert!(settings.auto_sync);
     assert!(settings.last_sync_at.is_none());
-    assert_eq!(snapshot.source_settings.len(), 3);
+    assert_eq!(snapshot.source_settings.len(), 4);
     assert!(!snapshot.source_settings[1].real_data);
     let commits = snapshot
         .sources

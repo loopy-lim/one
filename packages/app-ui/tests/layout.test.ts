@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { GrowthArtifact, HydratedArtifact, HydratedQueryResult } from "@one/core-client/contract";
 import {
-  barChartWidth,
   boardCellClass,
   boardColumns,
   boardSpan,
@@ -12,7 +11,23 @@ import {
   primitiveLabel,
   scatterSize,
 } from "../src/renderer/layout";
+import { measurement, changeLabel, rationaleLabel } from "@one/core-client/metricDisplay";
 import { compileExample } from "../src/surfaces/compileExample";
+
+test("measurements keep currency precision and localize units and aggregation", () => {
+  expect(measurement(3.4, "USD")).toBe("3.40 USD");
+  expect(measurement(10000, "steps")).toBe("10,000 걸음");
+  expect(measurement(68, "%")).toBe("68%");
+  expect(measurement(18, "commits")).toBe("18 커밋");
+  expect(rationaleLabel("최근 7일 · latest")).toBe("최근 7일 · 최근값");
+});
+
+test("a missing comparison is different from a measured zero quota", () => {
+  const reading = { unit: "%", currentValue: 20, previousValue: 0, deltaPct: 0 };
+  expect(changeLabel({ ...reading, hasComparison: false })).toBe("비교 불가");
+  expect(changeLabel({ ...reading, hasComparison: true })).toBe("+20%p");
+  expect(changeLabel({ ...reading, unit: "USD" })).toBe("비교 불가");
+});
 
 function query(groups: number): HydratedQueryResult {
   return {
@@ -100,7 +115,8 @@ describe("composite card columns", () => {
 
 describe("wide-only chart geometry", () => {
   test("heatmap cells grow on wide cards and share the row with the total only when both fit", () => {
-    expect(heatmapLayout("compact", 8, 320)).toEqual({ pitch: 10, sideBySide: false });
+    expect(heatmapLayout("compact", 8, 320)).toEqual({ pitch: 12, sideBySide: true });
+    expect(heatmapLayout("compact", 8, 240)).toEqual({ pitch: 12, sideBySide: false });
     expect(heatmapLayout("narrow", 4, 278)).toEqual({ pitch: 15, sideBySide: true });
     expect(heatmapLayout("narrow", 12, 278)).toEqual({ pitch: 15, sideBySide: false });
     expect(heatmapLayout("wide", 4, 393)).toEqual({ pitch: 22, sideBySide: true });
@@ -111,12 +127,6 @@ describe("wide-only chart geometry", () => {
     expect(scatterSize("narrow", 278)).toEqual({ width: 244, height: 132 });
     expect(scatterSize("wide", 393)).toEqual({ width: 393, height: 200 });
     expect(scatterSize("wide", 1000)).toEqual({ width: 480, height: 200 });
-  });
-  test("bar chart stops growing once bars would turn into slabs", () => {
-    expect(barChartWidth(2, 393)).toBe(244);
-    expect(barChartWidth(6, 900)).toBe(620);
-    expect(barChartWidth(6, 597)).toBe(597);
-    expect(barChartWidth(2, 0)).toBe(244);
   });
 });
 
