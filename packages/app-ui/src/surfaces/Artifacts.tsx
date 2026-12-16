@@ -346,15 +346,16 @@ export function Widgets({
   openPinned: (id?: string) => void;
   homeWidget?: HomeWidget;
 }) {
-  const [selected, setSelected] = useState("");
+  const [selected, setSelected] = useState<string[]>([]);
+  const [refreshing, setRefreshing] = useState<string>();
   useEffect(() => {
     if (!homeWidget) return;
     let current = true;
     void homeWidget
       .selected()
-      .catch(() => "")
-      .then((id) => {
-        if (current) setSelected(id);
+      .catch(() => [])
+      .then((ids) => {
+        if (current) setSelected(ids);
       });
     return () => {
       current = false;
@@ -365,15 +366,26 @@ export function Widgets({
     if (!homeWidget) return;
     const card = homeCard(item);
     if (!card) return;
-    const id = selected === item.artifact.id ? "" : item.artifact.id;
+    const id = item.artifact.id;
     try {
-      const message = await homeWidget.select(id, id ? JSON.stringify(card) : "");
-      setSelected(id);
+      const message = await homeWidget.select(id, selected.includes(id) ? "" : JSON.stringify(card));
+      setSelected(await homeWidget.selected());
       toast.success(message);
     } catch {
       toast.error("홈 화면 설정을 저장하지 못했습니다.");
     }
   }
+  async function refresh(id: string) {
+    if (!homeWidget?.refresh || refreshing) return;
+    setRefreshing(id);
+    try {
+      if (await homeWidget.refresh(id)) toast.success("이 위젯을 갱신했습니다.");
+      else toast.error("위젯을 갱신하지 못했습니다. 기존 표시를 유지합니다.");
+    } finally {
+      setRefreshing(undefined);
+    }
+  }
+
   const previews = snapshot.osWidgets.filter(isWidgetPreview);
   if (!previews.length)
     return (
@@ -388,12 +400,13 @@ export function Widgets({
     <View className="flex-row flex-wrap gap-4">
       {homeWidget && (
         <Text className="w-full text-sm text-muted-foreground">
-          선택한 카드 하나가 모든 One 위젯에 표시됩니다. GitHub 실제 연결에서 자동 동기화를 켜면
+          카드마다 별도의 홈 화면 위젯을 추가할 수 있습니다. GitHub 실제 연결에서 자동 동기화를 켜면
           앱을 닫아도 갱신됩니다. 건강 기록은 앱에서 동기화한 값만 표시합니다.
         </Text>
       )}
       {previews.map((item) => {
         const id = pinnedLink(item.artifact, snapshot.pinned);
+        const showing = selected.includes(item.artifact.id);
         return (
           <View key={item.artifact.id} className="w-full max-w-xs gap-2">
             <Pressable
@@ -421,9 +434,18 @@ export function Widgets({
               </Card>
             </Pressable>
             {homeWidget && selectedItem(snapshot, item.artifact.id) && homeCard(item) && (
-              <Button size="sm" variant="outline" onPress={() => select(item)}>
-                {selected === item.artifact.id ? "홈 화면 표시 중지" : "홈 화면에 표시"}
-              </Button>
+              <View className="flex-row flex-wrap gap-2">
+                <Button size="sm" variant="outline" onPress={() => select(item)}>
+                  {showing ? "홈 화면 표시 중지" : "홈 화면에 표시"}
+                </Button>
+                {showing && homeWidget.refresh && (
+                  <Button size="sm" variant="outline" disabled={!!refreshing}
+                    accessibilityLabel={`${item.artifact.title} 새로고침`}
+                    onPress={() => refresh(item.artifact.id)}>
+                    {refreshing === item.artifact.id ? "갱신 중…" : "새로고침"}
+                  </Button>
+                )}
+              </View>
             )}
           </View>
         );

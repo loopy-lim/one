@@ -1,3 +1,4 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
 
@@ -16,23 +17,51 @@ struct Entry: TimelineEntry {
   let card: Card?
 }
 
-struct Provider: TimelineProvider {
+struct WidgetChoice: AppEntity {
+  static let typeDisplayRepresentation: TypeDisplayRepresentation = "카드"
+  static let defaultQuery = ChoiceQuery()
+  let id: String
+  let title: String
+  var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
+}
+
+struct ChoiceQuery: EntityQuery {
+  func entities(for identifiers: [String]) async throws -> [WidgetChoice] {
+    let cards = WidgetCards.all
+    return identifiers.compactMap { id in
+      guard let json = cards[id], let card = try? JSONDecoder().decode(Card.self, from: Data(json.utf8)) else { return nil }
+      return WidgetChoice(id: id, title: card.title)
+    }
+  }
+
+  func suggestedEntities() async throws -> [WidgetChoice] {
+    try await entities(for: WidgetCards.all.keys.sorted())
+  }
+}
+
+struct ChooseCard: WidgetConfigurationIntent {
+  static let title: LocalizedStringResource = "One 위젯 설정"
+  @Parameter(title: "표시할 카드") var card: WidgetChoice?
+}
+
+struct Provider: AppIntentTimelineProvider {
   func placeholder(in context: Context) -> Entry {
     Entry(card: Card(title: "최근 7일 커밋", kind: "MetricStatCard", value: 24,
                      unit: "commits", goal: 0, points: [1, 3, 2, 6, 5, 3, 4], period: nil))
   }
 
-  func current() -> Entry {
-    let json = UserDefaults(suiteName: "group.kr.ll3.one.widget")?.string(forKey: "card") ?? ""
+  func current(_ configuration: ChooseCard) -> Entry {
+    guard let id = configuration.card?.id ?? WidgetCards.initialID,
+          let json = WidgetCards.all[id] else { return Entry(card: nil) }
     return Entry(card: try? JSONDecoder().decode(Card.self, from: Data(json.utf8)))
   }
 
-  func getSnapshot(in context: Context, completion: @escaping (Entry) -> Void) {
-    completion(context.isPreview ? placeholder(in: context) : current())
+  func snapshot(for configuration: ChooseCard, in context: Context) async -> Entry {
+    context.isPreview ? placeholder(in: context) : current(configuration)
   }
 
-  func getTimeline(in context: Context, completion: @escaping (Timeline<Entry>) -> Void) {
-    completion(Timeline(entries: [current()], policy: .after(Date().addingTimeInterval(7200))))
+  func timeline(for configuration: ChooseCard, in context: Context) async -> Timeline<Entry> {
+    Timeline(entries: [current(configuration)], policy: .after(Date().addingTimeInterval(7200)))
   }
 }
 
@@ -90,7 +119,7 @@ struct CardView: View {
 @main
 struct OneWidget: Widget {
   var body: some WidgetConfiguration {
-    StaticConfiguration(kind: "OneWidget", provider: Provider()) { CardView(entry: $0) }
+    AppIntentConfiguration(kind: "OneWidget", intent: ChooseCard.self, provider: Provider()) { CardView(entry: $0) }
       .configurationDisplayName("One")
       .description("One에서 선택한 지표를 표시합니다.")
       .supportedFamilies([.systemSmall, .systemMedium])

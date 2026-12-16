@@ -3,7 +3,8 @@ import { collectGithubSamples, type GithubDeps } from "./github";
 
 export interface HomeWidget {
   onResume?(listener: () => void): () => void;
-  selected(): Promise<string>;
+  refresh?(id: string): Promise<boolean>;
+  selected(): Promise<string[]>;
   select(id: string, card: string): Promise<string>;
   publish(id: string, card: string): Promise<void>;
 }
@@ -49,36 +50,47 @@ export function selectedItem(snapshot: AppSnapshot, id: string) {
   return item;
 }
 
-export async function publishHomeWidget(
-  home: HomeWidget,
-  snapshot: AppSnapshot,
-  expectedId?: string,
-) {
-  const id = expectedId ?? (await home.selected());
-  if (!id) return;
-  const item = selectedItem(snapshot, id);
-  const card = item && homeCard(item);
-  await home.publish(id, card ? JSON.stringify(card) : "");
+export async function publishHomeWidget(home: HomeWidget, snapshot: AppSnapshot, ids?: string[]) {
+  const selected = ids ?? (await home.selected());
+  await Promise.all(
+    selected.map(async (id) => {
+      const item = selectedItem(snapshot, id);
+      const card = item && homeCard(item);
+      await home.publish(id, card ? JSON.stringify(card) : "");
+    }),
+  );
 }
 
 export async function refreshHomeWidget(
   client: OneEngineClient,
   home: HomeWidget,
   deps: GithubDeps = {},
+  requestedId?: string,
 ) {
-  const id = await home.selected();
-  if (!id) return;
+  const ids = (await home.selected()).filter(
+    (id) => requestedId === undefined || id === requestedId,
+  );
+  if (!ids.length) return requestedId === undefined;
   let snapshot = await client.getSnapshot({});
   if (snapshot.dbPath === ":memory:") snapshot = await client.initStore({ dbPath: "" });
-  const item = selectedItem(snapshot, id);
+  if (requestedId && !selectedItem(snapshot, requestedId)) return false;
   const github = snapshot.sourceSettings.find((s) => s.source === "github");
-  if (
-    item &&
-    homeCard(item) &&
-    github?.realData &&
-    github.autoSync &&
-    item.artifact.queries.some((q) => q.metricKey.startsWith("github."))
-  ) {
+  const remote = ids.filter((id) => {
+    const item = selectedItem(snapshot, id);
+    return (
+      github?.realData &&
+      github.autoSync &&
+      item &&
+      homeCard(item) &&
+      item.artifact.queries.some((q) => q.metricKey.startsWith("github."))
+    );
+  });
+  await publishHomeWidget(
+    home,
+    snapshot,
+    ids.filter((id) => !remote.includes(id)),
+  );
+  if (github && remote.length) {
     const { samples } = await collectGithubSamples(
       {
         owner: github.account,
@@ -88,16 +100,18 @@ export async function refreshHomeWidget(
       },
       deps,
     );
-    if ((await home.selected()) !== id) return;
+    const active = await home.selected();
     snapshot = await client.getSnapshot({});
+    const remaining = remote.filter((id) => active.includes(id) && selectedItem(snapshot, id));
     const current = snapshot.sourceSettings.find((s) => s.source === "github");
     if (
       deps.signal?.aborted ||
-      !selectedItem(snapshot, id) ||
+      !remaining.length ||
       JSON.stringify(current) !== JSON.stringify(github)
     )
-      return;
+      return requestedId === undefined;
     snapshot = await client.ingestSamples({ samples, runTriggers: false });
+    if (!deps.signal?.aborted) await publishHomeWidget(home, snapshot, remaining);
   }
-  if (!deps.signal?.aborted) await publishHomeWidget(home, snapshot, id);
+  return !deps.signal?.aborted;
 }

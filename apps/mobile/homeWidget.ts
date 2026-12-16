@@ -7,6 +7,7 @@ const native: HomeWidget = NativeModules.OneWidget;
 
 export const homeWidget: HomeWidget = {
   selected: () => native.selected(),
+  refresh: refreshWidget,
   select: (id, card) => native.select(id, card),
   publish: (id, card) => native.publish(id, card),
   onResume(listener) {
@@ -17,14 +18,18 @@ export const homeWidget: HomeWidget = {
   },
 };
 
-export async function refreshWidget() {
+export async function refreshWidget(id?: string) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
-    await refreshHomeWidget(createReactNativeOneClient(), homeWidget, {
-      signal: controller.signal,
-    });
-    return true;
+    return await refreshHomeWidget(
+      createReactNativeOneClient(),
+      homeWidget,
+      {
+        signal: controller.signal,
+      },
+      id,
+    );
   } catch {
     return false;
   } finally {

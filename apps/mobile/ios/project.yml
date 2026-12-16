@@ -17,6 +17,7 @@ targets:
     platform: iOS
     sources:
       - One
+      - WidgetCards.swift
       - ../modules/unikit-jsi/ios/UnikitBridge.cpp
       - ../modules/unikit-jsi/ios/UnikitBridgeModule.mm
     settings:
@@ -52,6 +53,7 @@ targets:
     platform: iOS
     sources:
       - OneWidget
+      - WidgetCards.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: kr.ll3.one.widget

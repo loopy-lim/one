@@ -362,7 +362,7 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     let card = "";
     let calls = 0;
     const home: HomeWidget = {
-      selected: async () => id,
+      selected: async () => [id],
       select: async () => "",
       publish: async (key, json) => { expect(key).toBe(id); card = json; },
     };
@@ -408,7 +408,7 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     let published = false;
     const changingHome = {
       ...home,
-      selected: async () => selection,
+      selected: async () => [selection],
       publish: async () => { published = true; },
     };
     const changedResponse = (url: string) => Response.json(url.includes("/commits?")
@@ -438,6 +438,78 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     await client.disconnectSource({ source: "github" });
     await refreshHomeWidget(client, home, deps);
     expect(card).toBe("");
+    await client.initStore({ dbPath });
+  });
+
+  test("shares one GitHub fetch while updating and clearing each widget independently", async () => {
+    await client.initStore({ dbPath: join(tempDir, "multi-widget.sqlite") });
+    await client.updateSourceSettings({
+      source: "github", account: "example", token: "", repos: ["repo"],
+      syncDays: 7, realData: true, autoSync: true,
+    });
+    await client.connectSource({ source: "github", seedDays: 0 });
+    await client.connectSource({ source: "health_connect", seedDays: 7 });
+    const add = async (title: string, metric: string, goal?: number) => {
+      const result = await proposeWidget(client, {
+        reply: JSON.stringify({ title, metric, chart: goal ? "ring" : "stat", goal, days: 7, aggregation: "latest" }),
+      });
+      const id = result.snapshot.autoFeed.find((item) => item.artifact.title === title)!.artifact.id;
+      await client.confirmArtifact({ artifactId: id });
+      return id;
+    };
+    const stat = await add("전체 커밋", "github.commits.daily");
+    const ring = await add("목표", "github.commits.daily", 30);
+    const steps = await add("걸음 수", "health.steps.daily");
+    let active = [stat, ring, steps];
+    const updates = new Map<string, string>();
+    const home: HomeWidget = {
+      selected: async () => active,
+      select: async () => "",
+      publish: async (id, json) => { updates.set(id, json); },
+    };
+    const day = new Date().toISOString().slice(0, 10);
+    let calls = 0;
+    const deps = {
+      now: new Date(`${day}T12:00:00`),
+      dayOf: () => day,
+      fetch: async (url: string) => {
+        calls++;
+        return Response.json(url.includes("/commits?") ? [{ commit: { author: { date: day } } }] : []);
+      },
+    };
+    await refreshHomeWidget(client, home, deps);
+    expect(calls).toBe(2);
+    expect(JSON.parse(updates.get(stat)!)).toMatchObject({ value: 1, kind: "MetricStatCard" });
+    expect(JSON.parse(updates.get(ring)!)).toMatchObject({ value: 1, kind: "ProgressRing", goal: 30 });
+    expect(JSON.parse(updates.get(steps)!).title).toBe("걸음 수");
+    updates.clear();
+    expect(await refreshHomeWidget(client, home, deps, steps)).toBe(true);
+    expect(calls).toBe(2);
+    expect([...updates.keys()]).toEqual([steps]);
+    updates.clear();
+    expect(await refreshHomeWidget(client, home, deps, ring)).toBe(true);
+    expect([...updates.keys()]).toEqual([ring]);
+    expect(await refreshHomeWidget(client, home, deps, "removed")).toBe(false);
+    expect(calls).toBe(4);
+    updates.clear();
+    await expect(refreshHomeWidget(client, home, {
+      fetch: async () => { throw new Error("offline"); },
+    })).rejects.toThrow();
+    expect([...updates.keys()]).toEqual([steps]);
+    updates.clear();
+    await refreshHomeWidget(client, home, {
+      ...deps,
+      fetch: async (url) => {
+        active = [ring, steps];
+        return deps.fetch(url);
+      },
+    });
+    expect(updates.has(stat)).toBe(false);
+    expect(JSON.parse(updates.get(ring)!).goal).toBe(30);
+    await client.disconnectSource({ source: "github" });
+    await refreshHomeWidget(client, home, deps);
+    expect(updates.get(ring)).toBe("");
+    expect(JSON.parse(updates.get(steps)!).title).toBe("걸음 수");
     await client.initStore({ dbPath });
   });
 

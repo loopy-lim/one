@@ -10,6 +10,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.net.Uri
 import android.widget.RemoteViews
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -26,11 +27,34 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 private const val WORK = "one.widget.refresh"
+private const val PINNED = "kr.ll3.one.WIDGET_PINNED"
 private fun Context.cards() = getSharedPreferences("one.widget", Context.MODE_PRIVATE)
 private fun Context.provider() = ComponentName(this, OneWidgetProvider::class.java)
 
 class OneWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = render(context)
+
+  override fun onReceive(context: Context, intent: Intent) {
+    if (intent.action != PINNED) return super.onReceive(context, intent)
+    val slot = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+    val id = intent.getStringExtra("id") ?: return
+    val card = intent.getStringExtra("card") ?: return
+    val slots = bindings(context)
+    if (slot in slots && slots[slot] == null) bind(context, slot, id, card)
+  }
+
+  override fun onDeleted(context: Context, ids: IntArray) {
+    val prefs = context.cards()
+    val edit = prefs.edit()
+    val remaining = bindings(context).filterKeys { it !in ids }.values
+    for (slot in ids) {
+      val id = prefs.getString("slot.$slot", null)
+      edit.remove("slot.$slot")
+      if (id != null && id !in remaining) edit.remove("card.$id")
+    }
+    edit.apply()
+    render(context)
+  }
 
   override fun onDisabled(context: Context) {
     WorkManager.getInstance(context).cancelUniqueWork(WORK)
@@ -38,21 +62,63 @@ class OneWidgetProvider : AppWidgetProvider() {
   }
 
   companion object {
-    fun render(context: Context) {
+    fun bindings(context: Context): Map<Int, String?> {
+      val prefs = context.cards()
+      val slots = AppWidgetManager.getInstance(context).getAppWidgetIds(context.provider())
+      val legacy = prefs.getString("id", null)
+      if (legacy != null && slots.isNotEmpty()) {
+        val edit = prefs.edit().remove("id").remove("card")
+        edit.putString("card.$legacy", prefs.getString("card", null))
+        for (slot in slots) edit.putString("slot.$slot", legacy)
+        edit.apply()
+      }
+      return slots.associateWith { prefs.getString("slot.$it", null) }
+    }
+
+    fun bind(context: Context, slot: Int, id: String, card: String) {
+      context.cards().edit().putString("slot.$slot", id).putString("card.$id", card).apply()
+      render(context, setOf(slot))
+    }
+
+    fun publish(context: Context, id: String, card: String) {
+      val slots = bindings(context).filterValues { it == id }.keys
+      if (slots.isEmpty()) return
+      val edit = context.cards().edit()
+      if (card.isEmpty()) {
+        slots.forEach { edit.remove("slot.$it") }
+        edit.remove("card.$id")
+      } else edit.putString("card.$id", card)
+      edit.apply()
+      render(context, slots)
+    }
+
+    fun render(context: Context, changed: Set<Int>? = null) {
       val manager = AppWidgetManager.getInstance(context)
-      val ids = manager.getAppWidgetIds(context.provider())
-      if (ids.isEmpty()) return
+      val slots = bindings(context)
+      for ((slot, id) in slots) {
+        if (changed != null && slot !in changed) continue
+        val json = id?.let { context.cards().getString("card.$it", null) }
+        manager.updateAppWidget(slot, views(context, json))
+      }
+      val work = WorkManager.getInstance(context)
+      if (slots.values.all { it == null }) {
+        work.cancelUniqueWork(WORK)
+      } else {
+        val request = PeriodicWorkRequestBuilder<WidgetWorker>(2, TimeUnit.HOURS)
+          .setInitialDelay(2, TimeUnit.HOURS).build()
+        work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+      }
+    }
+
+    private fun views(context: Context, json: String?): RemoteViews {
       val views = RemoteViews(context.packageName, R.layout.one_widget)
       val launch = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
       views.setOnClickPendingIntent(R.id.widget_root, launch)
-      val json = context.cards().getString("card", null)
-      val work = WorkManager.getInstance(context)
       if (json.isNullOrEmpty()) {
         views.setTextViewText(R.id.widget_title, "One")
         views.setTextViewText(R.id.widget_value, "One에서 위젯 선택")
         views.setTextViewText(R.id.widget_info, "")
         views.setImageViewBitmap(R.id.widget_chart, null)
-        work.cancelUniqueWork(WORK)
       } else {
         val card = JSONObject(json)
         val format = NumberFormat.getNumberInstance().apply { maximumFractionDigits = 2 }
@@ -62,11 +128,8 @@ class OneWidgetProvider : AppWidgetProvider() {
         views.setTextViewText(R.id.widget_value, "$value$goal ${card.getString("unit")}")
         views.setTextViewText(R.id.widget_info, card.optString("period"))
         views.setImageViewBitmap(R.id.widget_chart, chart(card))
-        val request = PeriodicWorkRequestBuilder<WidgetWorker>(2, TimeUnit.HOURS)
-          .setInitialDelay(2, TimeUnit.HOURS).build()
-        work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
       }
-      manager.updateAppWidget(ids, views)
+      return views
     }
 
     private fun chart(card: JSONObject): Bitmap {
@@ -111,30 +174,46 @@ class OneWidgetModule(private val context: ReactApplicationContext) : ReactConte
 
   @ReactMethod fun finish(runId: String, success: Boolean) = WidgetWorker.finish(runId, success)
 
-  @ReactMethod fun selected(promise: Promise) = promise.resolve(context.cards().getString("id", ""))
-
-  @ReactMethod fun publish(id: String, card: String, promise: Promise) {
-    if (context.cards().getString("id", "") == id) save(id, card)
-    promise.resolve(null)
+  @ReactMethod fun selected(promise: Promise) {
+    context.runOnUiQueueThread {
+      val ids = OneWidgetProvider.bindings(context).values.filterNotNull().distinct()
+      promise.resolve(com.facebook.react.bridge.Arguments.fromList(ids))
+    }
   }
 
-  private fun save(id: String, card: String) {
-    val editor = context.cards().edit()
-    if (card.isEmpty()) editor.clear() else editor.putString("id", id).putString("card", card)
-    editor.apply()
-    OneWidgetProvider.render(context)
+  @ReactMethod fun publish(id: String, card: String, promise: Promise) {
+    context.runOnUiQueueThread {
+      OneWidgetProvider.publish(context, id, card)
+      promise.resolve(null)
+    }
   }
 
   @ReactMethod fun select(id: String, card: String, promise: Promise) {
-    save(id, card)
-    val manager = AppWidgetManager.getInstance(context)
-    if (id.isEmpty()) return promise.resolve("홈 화면 표시를 중지했습니다.")
-    if (manager.getAppWidgetIds(context.provider()).isNotEmpty()) return promise.resolve("홈 화면 위젯을 변경했습니다.")
     context.runOnUiQueueThread {
+      val slots = OneWidgetProvider.bindings(context)
+      if (card.isEmpty() || id in slots.values) {
+        OneWidgetProvider.publish(context, id, card)
+        return@runOnUiQueueThread promise.resolve(if (card.isEmpty()) "이 카드의 표시를 중지했습니다." else "위젯을 갱신했습니다.")
+      }
+      val empty = slots.entries.firstOrNull { it.value == null }
+      if (empty != null) {
+        OneWidgetProvider.bind(context, empty.key, id, card)
+        return@runOnUiQueueThread promise.resolve("빈 One 위젯에 추가했습니다.")
+      }
+      val manager = AppWidgetManager.getInstance(context)
+      val callback = Intent(context, OneWidgetProvider::class.java).apply {
+        action = PINNED
+        data = Uri.fromParts("one-widget", id, null)
+        putExtra("id", id)
+        putExtra("card", card)
+      }
+      val pending = PendingIntent.getBroadcast(context, 0, callback,
+        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_CANCEL_CURRENT or PendingIntent.FLAG_ONE_SHOT)
       val requested = runCatching {
-        manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(context.provider(), null, null)
+        manager.isRequestPinAppWidgetSupported && manager.requestPinAppWidget(context.provider(), null, pending)
       }.getOrDefault(false)
-      promise.resolve(if (requested) "홈 화면 추가를 확인하세요." else "홈 화면을 길게 눌러 위젯에서 One을 추가하세요.")
+      if (!requested) pending.cancel()
+      promise.resolve(if (requested) "홈 화면 추가를 확인하세요." else "홈 화면에 빈 One 위젯을 추가한 후 다시 선택하세요.")
     }
   }
 }

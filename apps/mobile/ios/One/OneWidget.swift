@@ -4,7 +4,6 @@ import React_RCTAppDelegate
 import UIKit
 import WidgetKit
 
-private let group = "group.kr.ll3.one.widget"
 private let taskID = "kr.ll3.one.refresh"
 
 @MainActor
@@ -39,7 +38,7 @@ enum WidgetSchedule {
   }
 
   static func resume() {
-    guard UserDefaults(suiteName: group)?.string(forKey: "id") != nil else { return }
+    guard !WidgetCards.all.isEmpty else { return }
     BGTaskScheduler.shared.getPendingTaskRequests { requests in
       if !requests.contains(where: { $0.identifier == taskID }) {
         DispatchQueue.main.async { schedule() }
@@ -48,7 +47,7 @@ enum WidgetSchedule {
   }
 
   static func schedule() {
-    guard UserDefaults(suiteName: group)?.string(forKey: "id") != nil else {
+    guard !WidgetCards.all.isEmpty else {
       BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: taskID)
       return
     }
@@ -67,37 +66,30 @@ enum WidgetSchedule {
 @objc(OneWidget)
 final class OneWidget: NSObject {
   @objc static func requiresMainQueueSetup() -> Bool { false }
-  private let defaults = UserDefaults(suiteName: group)
 
   @objc func selected(_ resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
-    resolve(defaults?.string(forKey: "id") ?? "")
+    resolve(Array(WidgetCards.all.keys))
   }
 
   private func save(_ id: String, card: String) {
-    if card.isEmpty {
-      defaults?.removeObject(forKey: "id")
-      defaults?.removeObject(forKey: "card")
-    } else {
-      defaults?.set(id, forKey: "id")
-      defaults?.set(card, forKey: "card")
-    }
+    WidgetCards.save(id, card: card)
     WidgetCenter.shared.reloadTimelines(ofKind: "OneWidget")
   }
 
   @objc func select(_ id: String, card: String, resolver resolve: RCTPromiseResolveBlock,
                     rejecter reject: RCTPromiseRejectBlock) {
-    guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group) != nil else {
+    guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: WidgetCards.group) != nil else {
       reject("NO_GROUP", "위젯 공유 저장소를 열 수 없습니다.", nil)
       return
     }
     save(id, card: card)
     DispatchQueue.main.async { WidgetSchedule.schedule() }
-    resolve(id.isEmpty ? "홈 화면 표시를 중지했습니다." : "홈 화면을 길게 눌러 편집 → 위젯 추가에서 One을 선택하세요.")
+    resolve(card.isEmpty ? "이 카드의 표시를 중지했습니다." : "One 위젯을 추가한 뒤 길게 눌러 위젯 편집에서 카드를 선택하세요.")
   }
 
   @objc func publish(_ id: String, card: String, resolver resolve: RCTPromiseResolveBlock,
                      rejecter reject: RCTPromiseRejectBlock) {
-    if defaults?.string(forKey: "id") == id && defaults?.string(forKey: "card") != card {
+    if let previous = WidgetCards.all[id], previous != card {
       save(id, card: card)
       if card.isEmpty { DispatchQueue.main.async { WidgetSchedule.schedule() } }
     }
