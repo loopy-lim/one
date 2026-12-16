@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { homeCard, selectedItem, type HomeWidget } from "@one/core-client/homeWidget";
 import type {
   AppSnapshot,
   HydratedArtifact,
@@ -18,6 +19,7 @@ import {
   EmptyTitle,
   Input,
   Separator,
+  toast,
 } from "@unikit-bridge/ui";
 import {
   ArrowRightIcon,
@@ -338,10 +340,40 @@ export function Feed({ snapshot, engine, go }: SurfaceProps) {
 export function Widgets({
   snapshot,
   openPinned,
+  homeWidget,
 }: {
   snapshot: AppSnapshot;
   openPinned: (id?: string) => void;
+  homeWidget?: HomeWidget;
 }) {
+  const [selected, setSelected] = useState("");
+  useEffect(() => {
+    if (!homeWidget) return;
+    let current = true;
+    void homeWidget
+      .selected()
+      .catch(() => "")
+      .then((id) => {
+        if (current) setSelected(id);
+      });
+    return () => {
+      current = false;
+    };
+  }, [homeWidget, snapshot]);
+
+  async function select(item: HydratedArtifact) {
+    if (!homeWidget) return;
+    const card = homeCard(item);
+    if (!card) return;
+    const id = selected === item.artifact.id ? "" : item.artifact.id;
+    try {
+      const message = await homeWidget.select(id, id ? JSON.stringify(card) : "");
+      setSelected(id);
+      toast.success(message);
+    } catch {
+      toast.error("홈 화면 설정을 저장하지 못했습니다.");
+    }
+  }
   const previews = snapshot.osWidgets.filter(isWidgetPreview);
   if (!previews.length)
     return (
@@ -354,35 +386,46 @@ export function Widgets({
     );
   return (
     <View className="flex-row flex-wrap gap-4">
+      {homeWidget && (
+        <Text className="w-full text-sm text-muted-foreground">
+          선택한 카드 하나가 모든 One 위젯에 표시됩니다. GitHub 실제 연결에서 자동 동기화를 켜면
+          앱을 닫아도 갱신됩니다. 건강 기록은 앱에서 동기화한 값만 표시합니다.
+        </Text>
+      )}
       {previews.map((item) => {
         const id = pinnedLink(item.artifact, snapshot.pinned);
         return (
-          <Pressable
-            key={item.artifact.id}
-            className="w-full max-w-xs"
-            accessibilityRole="button"
-            accessibilityLabel={`${item.artifact.title} 보드에서 열기`}
-            disabled={!id}
-            onPress={() => openPinned(id)}
-          >
-            <Card className="gap-3 border-border bg-card py-4" pointerEvents="none">
-              <CardHeader className="gap-1">
-                {item.artifact.version > 1 && (
-                  <Badge variant="outline">{`v${item.artifact.version}`}</Badge>
-                )}
-                <CardTitle className="text-base leading-snug">{item.artifact.title}</CardTitle>
-              </CardHeader>
-              <CardContent className="gap-3">
-                <A2UIRenderer item={item} osWidget />
-                <View className="flex-row items-center gap-2 pt-1">
-                  <Text className="text-xs text-muted-foreground">
-                    {id ? "보드에서 열기" : "원본 위젯 없음"}
-                  </Text>
-                  <ArrowRightIcon className="size-3.5 text-foreground" />
-                </View>
-              </CardContent>
-            </Card>
-          </Pressable>
+          <View key={item.artifact.id} className="w-full max-w-xs gap-2">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.artifact.title} 보드에서 열기`}
+              disabled={!id}
+              onPress={() => openPinned(id)}
+            >
+              <Card className="gap-3 border-border bg-card py-4" pointerEvents="none">
+                <CardHeader className="gap-1">
+                  {item.artifact.version > 1 && (
+                    <Badge variant="outline">{`v${item.artifact.version}`}</Badge>
+                  )}
+                  <CardTitle className="text-base leading-snug">{item.artifact.title}</CardTitle>
+                </CardHeader>
+                <CardContent className="gap-3">
+                  <A2UIRenderer item={item} osWidget />
+                  <View className="flex-row items-center gap-2 pt-1">
+                    <Text className="text-xs text-muted-foreground">
+                      {id ? "보드에서 열기" : "원본 위젯 없음"}
+                    </Text>
+                    <ArrowRightIcon className="size-3.5 text-foreground" />
+                  </View>
+                </CardContent>
+              </Card>
+            </Pressable>
+            {homeWidget && selectedItem(snapshot, item.artifact.id) && homeCard(item) && (
+              <Button size="sm" variant="outline" onPress={() => select(item)}>
+                {selected === item.artifact.id ? "홈 화면 표시 중지" : "홈 화면에 표시"}
+              </Button>
+            )}
+          </View>
         );
       })}
     </View>

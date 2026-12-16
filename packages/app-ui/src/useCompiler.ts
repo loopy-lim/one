@@ -27,6 +27,7 @@ export interface CompilerController {
 export function useCompiler(engine: Engine): CompilerController {
   const client = engine.client;
   const snapshot = engine.snapshot;
+  const initialized = !!snapshot;
   const [state, setState] = useState<CompilerState>();
   const [running, setRunning] = useState<"idle" | "auto" | "manual">("idle");
   const autoGrow = state?.settings.autoGrow;
@@ -39,6 +40,7 @@ export function useCompiler(engine: Engine): CompilerController {
   latest.current = engine;
 
   useEffect(() => {
+    if (!initialized) return;
     alive.current = true;
     const load = async () => {
       try {
@@ -54,7 +56,7 @@ export function useCompiler(engine: Engine): CompilerController {
     return () => {
       alive.current = false;
     };
-  }, [client]);
+  }, [client, initialized]);
 
   async function settle(result: CompilerGrowthResult) {
     const fresh = await latest.current.client.getSnapshot({}).catch(() => undefined);

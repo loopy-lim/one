@@ -2,10 +2,11 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runCompilerGrowth } from "../src/compiler";
+import { proposeWidget, runCompilerGrowth, widgetPrompt } from "../src/compiler";
 import type { CompilerPayload, SignalMode } from "../src/contract";
 import { createBunOneClient, disposeBunOneClient } from "../src/bun";
 import { syncGithub } from "../src/sources";
+import { publishHomeWidget, refreshHomeWidget, type HomeWidget } from "../src/homeWidget";
 
 const tempDir = mkdtempSync(join(tmpdir(), "one-rustra-bridge-"));
 const dbPath = join(tempDir, "one.sqlite");
@@ -286,6 +287,158 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
       },
     );
     expect(stored.sources.find((metric) => metric.key === "github.commits.daily")?.sampleCount).toBe(30);
+  });
+
+  test("direct and pasted widgets use the same approval boundary", async () => {
+    await client.initStore({ dbPath: join(tempDir, "widgets.sqlite") });
+    const snapshot = await client.connectSource({ source: "github", seedDays: 7 });
+    const prompt = widgetPrompt(snapshot.sources, "지난 달 커밋을 달력으로");
+    expect(prompt).not.toContain("sampleCount");
+    expect(prompt).not.toContain("health.steps.daily");
+    const recipe = { title: "커밋 달력", metric: "github.commits.daily", chart: "calendar", aggregation: "sum", days: 30 };
+    const settings = (await client.getCompilerState({})).settings;
+    const direct = await proposeWidget(client, { settings, prompt }, {
+      fetch: async (_, init) => {
+        expect(JSON.parse(String(init?.body)).messages).toEqual([{ role: "user", content: prompt }]);
+        return Response.json({ choices: [{ message: { content: JSON.stringify(recipe) } }] });
+      },
+    });
+    expect(direct.accepted).toBe(true);
+    expect(direct.snapshot.pinned).toHaveLength(0);
+    const draft = direct.snapshot.autoFeed.find((item) => item.artifact.title === recipe.title)!;
+    expect(draft.artifact.view.component).toBe("ActivityHeatmap");
+    const pasted = await proposeWidget(client, { reply: `\`\`\`json\n${JSON.stringify(recipe)}\n\`\`\`` });
+    expect(pasted.retried).toBe(true);
+    const confirmed = await client.confirmArtifact({ artifactId: draft.artifact.id });
+    expect(confirmed.osWidgets.some((item) => item.artifact.title === recipe.title)).toBe(true);
+    const duplicate = await proposeWidget(client, { reply: JSON.stringify(recipe) });
+    expect(duplicate.errors.join()).toContain("이미 보드에 있는 위젯");
+    for (const patch of [
+      { id: "x", status: "active" }, { days: 366 }, { metric: "health.steps.daily" },
+      { chart: "ring" }, { chart: "unknown" }, { chart: "ring", goal: 1e21 },
+      { title: "제목\n줄바꿈" },
+    ]) {
+      const result = await proposeWidget(client, { reply: JSON.stringify({ ...recipe, title: "새 위젯", ...patch }) });
+      expect(result.accepted).toBe(false);
+      expect(result.snapshot.pinned).toEqual(confirmed.pinned);
+      expect(result.snapshot.autoFeed).toEqual(confirmed.autoFeed);
+    }
+    await client.applyUserPolicy({
+      actionType: "goal_target", relatedMetricKeys: [recipe.metric],
+      summary: "커밋 목표", parameters: { targetValue: "50" },
+    });
+    const conflict = await proposeWidget(client, {
+      reply: JSON.stringify({ ...recipe, chart: "ring", goal: 20 }),
+    });
+    expect(conflict.accepted).toBe(false);
+    expect(conflict.errors.join()).toContain("저장된 목표는 50");
+    for (const [options, component] of [
+      [{ chart: "stat", metric: ` ${recipe.metric} ` }, "MetricStatCard"],
+      [{ chart: "ring", goal: 50 }, "ProgressRing"],
+      [{ chart: "trend" }, "TrendAgainstBaseline"],
+      [{ chart: "scatter", compare: "github.prs.merged" }, "CorrelationScatter"],
+    ] as const) {
+      const result = await proposeWidget(client, {
+        reply: JSON.stringify({ ...recipe, ...options, title: options.chart }),
+      });
+      expect(result.accepted).toBe(true);
+      const item = result.snapshot.autoFeed.find((entry) => entry.artifact.title === options.chart);
+      expect(item?.artifact.view.component).toBe(component);
+    }
+    await client.initStore({ dbPath });
+  });
+
+  test("refreshes only the selected widget and clears its cache on disconnect", async () => {
+    await client.initStore({ dbPath: join(tempDir, "home.sqlite") });
+    const settings = {
+      source: "github", account: "example", token: "private-test-token", repos: ["repo"],
+      syncDays: 7, realData: true, autoSync: true,
+    };
+    await client.updateSourceSettings(settings);
+    const connected = await client.connectSource({ source: "github", seedDays: 0 });
+    const draft = connected.autoFeed.find((item) => item.artifact.view.component === "MetricStatCard")!;
+    const id = draft.artifact.id;
+    const snapshot = await client.confirmArtifact({ artifactId: id });
+    let card = "";
+    let calls = 0;
+    const home: HomeWidget = {
+      selected: async () => id,
+      select: async () => "",
+      publish: async (key, json) => { expect(key).toBe(id); card = json; },
+    };
+    await publishHomeWidget(home, snapshot);
+    expect(JSON.parse(card).value).toBe(0);
+    let parent = id;
+    for (const patch of ["home-v2", "home-v3"]) {
+      const proposal = await client.submitCompiledArtifact({
+        artifactJson: JSON.stringify({
+          ...draft.artifact, id: patch, title: patch, parentArtifactId: parent, status: "patch_pending",
+        }),
+      });
+      expect(proposal.accepted).toBe(true);
+      const upgraded = await client.confirmArtifact({ artifactId: patch });
+      expect(upgraded.osWidgets.find((item) => item.artifact.id === id)?.artifact.parentArtifactId).toBe(patch);
+      await publishHomeWidget(home, upgraded);
+      expect(JSON.parse(card).title).toBe(patch);
+      parent = patch;
+    }
+    for (const patch of ["home-v3", "home-v2"]) {
+      const restored = await client.rollbackArtifact({ artifactId: patch });
+      await publishHomeWidget(home, restored);
+      expect(JSON.parse(card).title).toBe(patch === "home-v3" ? "home-v2" : draft.artifact.title);
+    }
+    const day = new Date().toISOString().slice(0, 10);
+    const deps = {
+      now: new Date(`${day}T12:00:00`),
+      dayOf: () => day,
+      fetch: async (url: string) => {
+        calls++;
+        return Response.json(url.includes("/commits?") ? [{ commit: { author: { date: day } } }] : []);
+      },
+    };
+    await refreshHomeWidget(client, home, deps);
+    expect(calls).toBe(2);
+    expect(JSON.parse(card).value).toBe(1);
+    expect(Object.keys(JSON.parse(card)).sort()).toEqual(["goal", "kind", "period", "points", "title", "unit", "value"]);
+    expect(card).not.toContain(settings.token);
+    const saved = card;
+    await expect(refreshHomeWidget(client, home, { fetch: async () => { throw new Error("offline"); } })).rejects.toThrow();
+    expect(card).toBe(saved);
+    let selection = id;
+    let published = false;
+    const changingHome = {
+      ...home,
+      selected: async () => selection,
+      publish: async () => { published = true; },
+    };
+    const changedResponse = (url: string) => Response.json(url.includes("/commits?")
+      ? Array(5).fill({ commit: { author: { date: day } } }) : []);
+    await refreshHomeWidget(client, changingHome, {
+      ...deps,
+      fetch: async (url) => {
+        selection = "other";
+        return changedResponse(url);
+      },
+    });
+    expect(published).toBe(false);
+    await publishHomeWidget(home, await client.getSnapshot({}));
+    expect(card).toBe(saved);
+    selection = id;
+    await refreshHomeWidget(client, changingHome, {
+      ...deps,
+      fetch: async (url) => {
+        if (url.includes("/commits?")) await client.updateSourceSettings({ ...settings, autoSync: false });
+        return changedResponse(url);
+      },
+    });
+    expect(published).toBe(false);
+    await refreshHomeWidget(client, home, deps);
+    expect(card).toBe(saved);
+    expect(calls).toBe(2);
+    await client.disconnectSource({ source: "github" });
+    await refreshHomeWidget(client, home, deps);
+    expect(card).toBe("");
+    await client.initStore({ dbPath });
   });
 
   test("stores the chart signal mode with the device data", async () => {

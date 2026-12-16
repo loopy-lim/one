@@ -1,0 +1,13 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_background" android:padding="14dp" android:orientation="vertical">
+    <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="One" android:textColor="#C3D2FA" android:textSize="13sp" android:maxLines="1" android:ellipsize="end" />
+    <TextView android:id="@+id/widget_value" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="One에서 위젯 선택" android:textColor="#FFFFFF" android:textSize="20sp" android:textStyle="bold"
+        android:autoSizeTextType="uniform" android:autoSizeMinTextSize="11sp" android:autoSizeMaxTextSize="24sp" android:maxLines="1" />
+    <ImageView android:id="@+id/widget_chart" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:layout_marginTop="6dp" android:scaleType="fitCenter" />
+    <TextView android:id="@+id/widget_info" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="5dp" android:textColor="#C3D2FA" android:textSize="11sp" android:maxLines="1" />
+</LinearLayout>

@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{Duration, NaiveDate};
+use chrono::Duration;
 use serde::Deserialize;
 use unikit_bridge::Result;
 
@@ -48,15 +48,105 @@ pub(crate) fn is_os_widget_tree(view: &A2UINode) -> bool {
     root_ok && children_ok
 }
 
-pub(crate) fn parse_artifact(
-    json: &str,
-    today: NaiveDate,
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct WidgetRecipe {
+    title: String,
+    metric: String,
+    aggregation: String,
+    days: u32,
+    chart: String,
+    goal: Option<u32>,
+    compare: Option<String>,
+}
+
+fn widget_proposal(
+    engine: &Engine,
+    value: serde_json::Value,
 ) -> std::result::Result<GrowthArtifact, String> {
-    let value: serde_json::Value =
+    use crate::templates;
+    let recipe: WidgetRecipe =
+        serde_json::from_value(value).map_err(|e| format!("위젯 형식 오류: {e}"))?;
+    let title = recipe.title.trim();
+    if title.is_empty() || title.chars().count() > 40 || title.chars().any(char::is_control) {
+        return Err("제목은 한 줄로 1~40자 이내로 입력하세요.".into());
+    }
+    let connected = |key: &str| {
+        engine
+            .catalog_item(key)
+            .ok()
+            .filter(|m| m.connected)
+            .ok_or_else(|| format!("연결되지 않은 지표: {key}"))
+    };
+    let metric = connected(recipe.metric.trim())?;
+    let query = |id: &str, key: &str, aggregation: &str| MetricQuerySpec {
+        id: id.into(),
+        metric_key: key.into(),
+        aggregation: aggregation.into(),
+        range_days: recipe.days,
+        group_by: None,
+        dimension_filter: None,
+    };
+    let mut queries = vec![query("q1", &metric.key, &recipe.aggregation)];
+    let view = match (
+        recipe.chart.as_str(),
+        recipe.goal,
+        recipe.compare.as_deref().map(str::trim),
+    ) {
+        ("stat", None, None) => templates::stat_card(title, &metric.unit),
+        ("calendar", None, None) => templates::heatmap(title, &metric.unit),
+        ("ring", Some(goal), None) if goal > 0 => {
+            let goal = f64::from(goal);
+            if let Some(saved) = engine.goal_target(&metric.key).map_err(|e| e.to_string())?
+                && saved != goal
+            {
+                return Err(format!(
+                    "{}의 저장된 목표는 {saved}입니다. 같은 목표를 요청하거나 목표 정책을 먼저 변경하세요.",
+                    metric.display_name
+                ));
+            }
+            templates::progress_ring(title, &metric.unit, goal)
+        }
+        ("trend", None, None) if recipe.days >= 14 => templates::trend(title, &metric.unit),
+        ("scatter", None, Some(key)) if key != metric.key && recipe.days >= 14 => {
+            let other = connected(key)?;
+            queries.push(query("q2", key, &other.default_aggregation));
+            templates::scatter(title, &metric.display_name, &other.display_name)
+        }
+        _ => return Err("차트 종류와 기간, 목표 또는 비교 지표를 확인하세요.".into()),
+    };
+    let signature = serde_json::to_string(&(&queries, &view)).map_err(|e| e.to_string())?;
+    Ok(GrowthArtifact {
+        id: stable_id("widget", &[&signature]),
+        version: 1,
+        status: Status::Proposed.as_str().into(),
+        target: SurfaceTarget::AppAutofeed.as_str().into(),
+        title: title.into(),
+        rationale: format!(
+            "{} · 최근 {}일 · {}",
+            metric.display_name, recipe.days, recipe.aggregation
+        ),
+        queries,
+        view,
+        alerts: vec![],
+        auto_add_policy: crate::domain::AUTO_ADD_MANUAL.into(),
+        slot_order: None,
+        parent_artifact_id: None,
+        created_at: engine.today().to_string(),
+        confirmed_at: None,
+    })
+}
+
+fn parse_artifact(json: &str, engine: &Engine) -> std::result::Result<GrowthArtifact, String> {
+    let mut value: serde_json::Value =
         serde_json::from_str(json).map_err(|error| format!("invalid JSON: {error}"))?;
     if !value.is_object() {
         return Err("artifact JSON must be an object".to_string());
     }
+    if let Some(recipe) = value.get_mut("oneWidgetV1") {
+        return widget_proposal(engine, recipe.take());
+    }
+    let today = engine.today();
     let raw: RawArtifact =
         serde_json::from_value(value).map_err(|error| format!("artifact shape: {error}"))?;
     let view_json =
@@ -214,10 +304,16 @@ pub(crate) fn validate_artifact(engine: &Engine, artifact: &GrowthArtifact) -> R
     }
     if let Some(existing) = engine.store.artifact(&artifact.id)? {
         if existing.status == Status::Active.as_str() {
-            errors.push(format!(
-                "artifact '{}' is already active; submit a new version with a new id",
-                artifact.id
-            ));
+            if artifact.id.starts_with("widget-") {
+                errors.push(
+                    "이미 보드에 있는 위젯입니다. 제목이나 설정을 바꿔 새로 만들어 보세요.".into(),
+                );
+            } else {
+                errors.push(format!(
+                    "artifact '{}' is already active; submit a new version with a new id",
+                    artifact.id
+                ));
+            }
         } else if is_rollback_ancestor(engine, &artifact.id)? {
             errors.push(format!(
                 "artifact '{}' is referenced as a rollback parent; submit a new version with a new id",
@@ -450,7 +546,7 @@ impl Engine {
         &mut self,
         artifact_json: &str,
     ) -> Result<SubmitCompiledOutput> {
-        let validated = match parse_artifact(artifact_json, self.today()) {
+        let validated = match parse_artifact(artifact_json, self) {
             Err(error) => Err(vec![error]),
             Ok(artifact) => {
                 let mut artifact = artifact;

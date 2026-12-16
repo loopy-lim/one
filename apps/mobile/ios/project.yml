@@ -22,6 +22,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: kr.ll3.one
+        CODE_SIGN_ENTITLEMENTS: OneWidget.entitlements
         INFOPLIST_FILE: One/Info.plist
         HEADER_SEARCH_PATHS:
           - $(inherited)
@@ -30,6 +31,8 @@ targets:
           - $(SRCROOT)/../../../node_modules/@unikit-bridge/rustra/native/ios
         OTHER_LDFLAGS: $(inherited) -force_load "$(BUILT_PRODUCTS_DIR)/libone_core.a"
     dependencies:
+      - target: OneWidget
+        embed: true
       - sdk: HealthKit.framework
       - sdk: libsqlite3.tbd
     preBuildScripts:
@@ -44,6 +47,18 @@ targets:
           RN="$SRCROOT/../../../node_modules/react-native"
           "$RN/scripts/xcode/with-environment.sh" "$RN/scripts/react-native-xcode.sh"
         basedOnDependencyAnalysis: false
+  OneWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - OneWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: kr.ll3.one.widget
+        CODE_SIGN_ENTITLEMENTS: OneWidget.entitlements
+        INFOPLIST_FILE: OneWidget/Info.plist
+        SKIP_INSTALL: YES
+        APPLICATION_EXTENSION_API_ONLY: YES
 schemes:
   One:
     build:

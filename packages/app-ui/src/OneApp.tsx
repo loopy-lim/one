@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { AppSnapshot, OneEngineClient } from "@one/core-client/contract";
+import { publishHomeWidget, type HomeWidget } from "@one/core-client/homeWidget";
 import type { HealthConnectConnector } from "@one/core-client/sources";
 import {
   Alert,
@@ -14,6 +15,7 @@ import {
   TabsList,
   TabsTrigger,
   Toaster,
+  toast,
   UnikitThemeProvider,
   useUnikitTheme,
   type UnikitColorScheme,
@@ -27,6 +29,7 @@ import {
   type BridgeScrollViewRef,
 } from "@unikit-bridge/ui/primitives";
 import { SignalModeProvider, useChartPalette } from "./primitives/palette";
+import { WidgetComposer } from "./surfaces/WidgetComposer";
 import { Feed, Pinned, Widgets } from "./surfaces/Artifacts";
 import { GrowthLab } from "./surfaces/GrowthLab";
 import { useEngine, type Engine } from "./useEngine";
@@ -34,6 +37,8 @@ import { useCompiler, type CompilerController } from "./useCompiler";
 import { useSourceSync, type SourceSyncController } from "./useSourceSync";
 
 export interface OneAppProps {
+  homeWidget?: HomeWidget;
+  sharePrompt?: (message: string) => Promise<unknown>;
   client: OneEngineClient;
   platformKind: "mobile" | "desktop";
   defaultDbPath?: string;
@@ -187,6 +192,8 @@ function SurfaceSection({
   sourceSync,
   healthConnect,
   githubClientId,
+  sharePrompt,
+  homeWidget,
   go,
   selected,
 }: {
@@ -198,6 +205,8 @@ function SurfaceSection({
   sourceSync: SourceSyncController;
   healthConnect?: HealthConnectConnector;
   githubClientId?: string;
+  sharePrompt?: OneAppProps["sharePrompt"];
+  homeWidget?: HomeWidget;
   go: (next: string, id?: string) => void;
   selected?: string;
 }) {
@@ -214,7 +223,10 @@ function SurfaceSection({
       ) : tabKey === "feed" ? (
         <Feed snapshot={snapshot} engine={engine} go={go} />
       ) : tabKey === "widgets" ? (
-        <Widgets snapshot={snapshot} openPinned={(id) => go("pinned", id)} />
+        <>
+          <WidgetComposer engine={engine} compiler={compiler} go={go} sharePrompt={sharePrompt} />
+          <Widgets homeWidget={homeWidget} snapshot={snapshot} openPinned={(id) => go("pinned", id)} />
+        </>
       ) : (
         <GrowthLab
           snapshot={snapshot}
@@ -235,11 +247,27 @@ function Workspace({
   defaultDbPath,
   healthConnect,
   githubClientId,
+  sharePrompt,
+  homeWidget,
 }: OneAppProps) {
   const engine = useEngine(client, defaultDbPath ?? "");
   const compiler = useCompiler(engine);
   const sourceSync = useSourceSync(engine, healthConnect);
-  const { snapshot, error } = engine;
+  const { snapshot, error, run, setSnapshot } = engine;
+  useEffect(
+    () =>
+      homeWidget?.onResume?.(() => {
+        void run(() => client.getSnapshot({}), setSnapshot);
+      }),
+    [homeWidget, client],
+  );
+  useEffect(() => {
+    if (homeWidget && snapshot) {
+      void publishHomeWidget(homeWidget, snapshot).catch(() => {
+        toast.error("홈 화면 위젯을 갱신하지 못했습니다.");
+      });
+    }
+  }, [homeWidget, snapshot]);
   const { colorScheme, toggleColorScheme } = useUnikitTheme();
   const resolvedScheme: UnikitColorScheme = colorScheme === "dark" ? "dark" : "light";
   const [tab, setTab] = useState<(typeof tabs)[number][0]>("pinned");
@@ -264,7 +292,9 @@ function Workspace({
   return (
     <SignalModeProvider signalMode={snapshot?.signalMode ?? "cobalt"}>
       <View
-        className={isDesktop ? "h-full flex-1 flex-row bg-background" : "h-full flex-1 bg-background"}
+        className={
+          isDesktop ? "h-full flex-1 flex-row bg-background" : "h-full flex-1 bg-background"
+        }
       >
         {isDesktop && (
           <DesktopRail
@@ -336,6 +366,8 @@ function Workspace({
                       sourceSync={sourceSync}
                       healthConnect={healthConnect}
                       githubClientId={githubClientId}
+                      sharePrompt={sharePrompt}
+                      homeWidget={homeWidget}
                       go={go}
                       selected={selected}
                     />

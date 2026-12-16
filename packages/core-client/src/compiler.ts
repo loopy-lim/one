@@ -4,6 +4,7 @@ import type {
   CompilerRunTrigger,
   CompilerSettings,
   CompilerState,
+  MetricCatalogItem,
   OneEngineClient,
   RecordCompilerRunInput,
 } from "./contract";
@@ -152,6 +153,31 @@ export function parseCompilerArtifact(content: unknown): string {
   const artifact =
     !("view" in parsed) && isRecord(wrapped) && "view" in wrapped ? wrapped : parsed;
   return JSON.stringify(artifact);
+}
+
+export function widgetPrompt(sources: MetricCatalogItem[], request: string): string {
+  const metrics = sources.filter((m) => m.connected).map(({ key, displayName, unit, defaultAggregation }) =>
+    ({ key, displayName, unit, defaultAggregation }),
+  );
+  if (!metrics.length) throw new Error("먼저 데이터 소스를 연결하세요.");
+  return [
+    "One 위젯을 만들어 주세요. 아래 예시와 같은 JSON 객체 하나만 답하세요. 다른 필드는 넣지 마세요.",
+    JSON.stringify({ title: "최근 일주일", metric: metrics[0]!.key, aggregation: metrics[0]!.defaultAggregation, days: 7, chart: "stat" }),
+    "title은 1~40자, metric은 연결된 key, aggregation은 sum/avg/latest/max/min, days는 1~365 정수입니다.",
+    "chart는 stat(요약), calendar(활동 달력), ring(목표), trend(추세), scatter(상관관계) 중 하나입니다.",
+    "ring에만 goal(양의 정수)을 추가하세요. trend와 scatter는 14일 이상, scatter에만 compare(다른 지표 key)를 추가하세요.",
+    `연결된 지표: ${JSON.stringify(metrics)}`,
+    `요청: ${request.trim()}`,
+  ].join("\n");
+}
+
+export async function proposeWidget(client: OneEngineClient, input: { prompt: string; settings: CompilerSettings } | { reply: string }, deps: CompilerDeps = {}) {
+  const reply = "reply" in input ? input.reply : await requestChatCompletion(
+    input.settings, [{ role: "user", content: input.prompt }], deps,
+  );
+  if (reply.length > 8192) throw new Error("위젯 JSON은 8,192자 이내로 입력하세요.");
+  const oneWidgetV1 = JSON.parse(parseCompilerArtifact(reply));
+  return client.submitCompiledArtifact({ artifactJson: JSON.stringify({ oneWidgetV1 }) });
 }
 
 function describeError(error: unknown): string {

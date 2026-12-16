@@ -18,12 +18,17 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
       setenv("ONE_DB_PATH", dbPath, 1)
     }
     reactDelegate.dependencyProvider = RCTAppDependencyProvider()
+    WidgetSchedule.register(factory: factory)
     return true
   }
 }
 
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
+
+  func sceneDidBecomeActive(_ scene: UIScene) {
+    WidgetSchedule.resume()
+  }
 
   func scene(
     _ scene: UIScene,

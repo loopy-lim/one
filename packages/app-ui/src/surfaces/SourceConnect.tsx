@@ -282,7 +282,7 @@ export function SourceRow({
             />
           </Field>
           <View className="flex-row items-center justify-between gap-3">
-            <Text className="text-sm font-medium text-foreground">앱을 열 때 자동 동기화</Text>
+            <Text className="text-sm font-medium text-foreground">GitHub 자동 동기화</Text>
             <Switch
               accessibilityLabel="GitHub 자동 동기화"
               checked={draft.autoSync}
@@ -290,7 +290,8 @@ export function SourceRow({
             />
           </View>
           <Text className="text-xs text-muted-foreground">
-            {`최근 ${settings?.syncDays || 30}일의 커밋과 병합된 PR을 저장소별로 하루 단위로 집계합니다. 토큰은 이 기기에만 보관됩니다.`}
+            앱을 열 때와 모바일 홈 화면의 GitHub 위젯을 갱신할 때 동기화합니다.
+            {` 최근 ${settings?.syncDays || 30}일의 커밋과 병합된 PR을 저장소별로 하루 단위로 집계합니다. 토큰은 이 기기에만 보관됩니다.`}
           </Text>
           <View className="flex-row flex-wrap gap-2">
             <Button

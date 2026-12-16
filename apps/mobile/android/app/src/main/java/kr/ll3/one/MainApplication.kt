@@ -16,6 +16,7 @@ class MainApplication : Application(), ReactApplication {
         PackageList(this).packages.apply {
           add(dev.unikit.bridge.UnikitBridgePackage())
           add(kr.ll3.one.health.OneHealthConnectPackage())
+          add(OneWidgetPackage())
         },
     )
   }

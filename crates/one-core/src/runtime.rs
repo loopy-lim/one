@@ -432,7 +432,7 @@ impl Engine {
         let mut pinned = Vec::new();
         let mut auto_feed = Vec::new();
         let mut os_widgets = Vec::new();
-        let mut archived_count = 0;
+        let mut archived = BTreeMap::new();
         for artifact in self.store.artifacts()? {
             let status = Status::parse(&artifact.status);
             let target = SurfaceTarget::parse(&artifact.target);
@@ -446,7 +446,9 @@ impl Engine {
                 (Some(Status::Proposed) | Some(Status::PatchPending), _) => {
                     auto_feed.push(self.hydrate_artifact(&artifact)?);
                 }
-                (Some(Status::Archived), _) => archived_count += 1,
+                (Some(Status::Archived), _) => {
+                    archived.insert(artifact.id.clone(), artifact);
+                }
                 _ => {}
             }
         }
@@ -455,7 +457,7 @@ impl Engine {
             pinned
                 .iter()
                 .filter(|hydrated| crate::compiler::is_os_widget_tree(&hydrated.artifact.view))
-                .map(os_widget_mirror),
+                .map(|item| os_widget_mirror(item, &archived)),
         );
         Ok(AppSnapshot {
             db_path: self.db_path().to_string(),
@@ -463,7 +465,7 @@ impl Engine {
             pinned,
             auto_feed,
             os_widgets,
-            archived_count,
+            archived_count: archived.len() as u32,
             policies: self.store.policies()?,
             last_triggers: self.last_triggers.clone(),
             budget: self.budget()?,
@@ -643,9 +645,24 @@ impl Engine {
     }
 }
 
-fn os_widget_mirror(hydrated: &HydratedArtifact) -> HydratedArtifact {
+fn os_widget_mirror(
+    hydrated: &HydratedArtifact,
+    archived: &BTreeMap<String, GrowthArtifact>,
+) -> HydratedArtifact {
+    let mut root = &hydrated.artifact;
+    while let Some(parent) = root
+        .parent_artifact_id
+        .as_ref()
+        .and_then(|id| archived.get(id))
+    {
+        if parent.version >= root.version || metric_keys_of(parent) != metric_keys_of(root) {
+            break;
+        }
+        root = parent;
+    }
     let mut mirror = hydrated.clone();
-    mirror.artifact.parent_artifact_id = Some(mirror.artifact.id.clone());
+    mirror.artifact.parent_artifact_id = Some(hydrated.artifact.id.clone());
+    mirror.artifact.id = root.id.clone();
     mirror.artifact.target = SurfaceTarget::OsWidget.as_str().to_string();
     mirror
 }
