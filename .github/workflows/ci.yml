@@ -43,6 +43,6 @@ jobs:
       - name: Install dependencies and run codegen
         working-directory: ll3/one
         run: bun install && bun run codegen
-      - name: Run full check
+      - name: Build one-core cdylib and run full check
         working-directory: ll3/one
-        run: bun run check
+        run: cargo build -p one-core --lib && bun run check

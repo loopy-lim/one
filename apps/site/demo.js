@@ -1129,7 +1129,7 @@
       const pick = (pattern) =>
         latest.assets.find((asset) => pattern.test(asset.name) && asset.browser_download_url);
       const map = {
-        macos: pick(/\.dmg$/i),
+        macos: pick(/aarch64\.dmg$/i) || pick(/\.dmg$/i),
         windows: pick(/(?:setup\.exe|\.msi)$/i),
         android: pick(/\.apk$/i),
       };
