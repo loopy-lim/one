@@ -6,10 +6,19 @@ on:
       - "v*.*.*"
   workflow_dispatch:
     inputs:
+      tag:
+        description: "Release tag to build and attach installers to (e.g. v0.1.0-beta.1)"
+        type: string
+        required: true
+        default: "v0.1.0-beta.1"
       deploy_web:
-        description: "Deploy one.ll3.kr site and api.one.ll3.kr worker"
+        description: "Deploy one.ll3.kr site and api.one.ll3.kr worker (requires CLOUDFLARE_API_TOKEN)"
         type: boolean
-        default: true
+        default: false
+      build_ios:
+        description: "Build iOS archive (requires APPLE_TEAM_ID secret)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -25,33 +34,36 @@ jobs:
           bun-version: 1.4.3
       - name: Test API Worker
         run: bun test apps/api/tests
-      - name: Deploy one.ll3.kr site
-        if: env.CLOUDFLARE_API_TOKEN != ''
+      - name: Deploy one.ll3.kr site and api.one.ll3.kr worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bunx wrangler deploy --config wrangler.site.jsonc
-      - name: Deploy api.one.ll3.kr worker
-        if: env.CLOUDFLARE_API_TOKEN != ''
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: bunx wrangler deploy --config wrangler.api.jsonc
+          WRANGLER_HIDE_BANNER: "true"
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is not set; skipping Cloudflare deploy."
+            exit 0
+          fi
+          bunx wrangler deploy --config wrangler.site.jsonc
+          bunx wrangler deploy --config wrangler.api.jsonc
 
   desktop:
-    if: vars.RUSTRA_REPO != ''
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: macos-latest
+            rust_target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
           - platform: macos-latest
+            rust_target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
           - platform: windows-latest
+            rust_target: x86_64-pc-windows-msvc
             args: ""
           - platform: ubuntu-22.04
-            args: ""
+            rust_target: x86_64-unknown-linux-gnu
+            args: --bundles deb,appimage
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
@@ -59,12 +71,14 @@ jobs:
           path: ll3/one
       - uses: actions/checkout@v4
         with:
-          repository: ${{ vars.RUSTRA_REPO }}
-          token: ${{ secrets.RUSTRA_READ_TOKEN }}
+          repository: loopy-lim/unikit-bridge
           path: unikit/rustra
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.rust_target }}
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
@@ -73,24 +87,26 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - name: Install JS dependencies and codegen
+      - name: Build unikit-bridge CLI
+        working-directory: unikit/rustra
+        run: bun install --ignore-scripts && bun run build
+      - name: Install dependencies and run codegen
         working-directory: ll3/one
-        run: bun install --frozen-lockfile && bun run codegen
+        run: bun install && bun run codegen
       - name: Build and upload Desktop bundles
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: ll3/one/apps/desktop
-          tagName: ${{ github.ref_name }}
-          releaseName: "One ${{ github.ref_name }}"
+          tagName: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          releaseName: "One ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }} (공개 베타)"
           releaseBody: "One 공개 베타 릴리스입니다. macOS, Windows, Linux, Android 설치 파일을 내려받을 수 있습니다."
-          releaseDraft: true
+          releaseDraft: false
           prerelease: true
           args: ${{ matrix.args }}
 
   android:
-    if: vars.RUSTRA_REPO != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -98,52 +114,70 @@ jobs:
           path: ll3/one
       - uses: actions/checkout@v4
         with:
-          repository: ${{ vars.RUSTRA_REPO }}
-          token: ${{ secrets.RUSTRA_READ_TOKEN }}
+          repository: loopy-lim/unikit-bridge
           path: unikit/rustra
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: "17"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
-      - name: Install cargo-ndk and dependencies
+      - name: Configure Android SDK and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.1.12297006" >> "$GITHUB_ENV"
+      - name: Build unikit-bridge CLI
+        working-directory: unikit/rustra
+        run: bun install --ignore-scripts && bun run build
+      - name: Install cargo-ndk and workspace dependencies
         working-directory: ll3/one
         run: |
           cargo install cargo-ndk --locked
-          bun install --frozen-lockfile
+          bun install
           bun run codegen
-      - name: Decode Android upload keystore
-        if: secrets.ANDROID_KEYSTORE_BASE64 != ''
+      - name: Decode Android upload keystore if configured
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/one-release.keystore"
-      - name: Build Rust Android libraries and signed APK/AAB
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/one-release.keystore"
+            echo "ONE_UPLOAD_STORE_FILE=$RUNNER_TEMP/one-release.keystore" >> "$GITHUB_ENV"
+          fi
+      - name: Build Rust Android libraries and APK
         working-directory: ll3/one/apps/mobile
         env:
-          ONE_UPLOAD_STORE_FILE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && format('{0}/one-release.keystore', runner.temp) || '' }}
           ONE_UPLOAD_STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
           ONE_UPLOAD_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ONE_UPLOAD_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           bun run rust:android
           cd android
-          ./gradlew :app:assembleRelease :app:bundleRelease
+          if [ -n "${ONE_UPLOAD_STORE_FILE:-}" ]; then
+            ./gradlew :app:assembleRelease :app:bundleRelease
+          else
+            ./gradlew :app:assembleRelease
+          fi
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/One-android-beta.apk"
       - name: Upload Android artifacts to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          draft: true
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          draft: false
           prerelease: true
           files: |
-            ll3/one/apps/mobile/android/app/build/outputs/apk/release/*.apk
+            ${{ runner.temp }}/One-android-beta.apk
             ll3/one/apps/mobile/android/app/build/outputs/bundle/release/*.aab
 
   ios:
-    if: vars.RUSTRA_REPO != '' && secrets.APPLE_TEAM_ID != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.build_ios
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -151,20 +185,25 @@ jobs:
           path: ll3/one
       - uses: actions/checkout@v4
         with:
-          repository: ${{ vars.RUSTRA_REPO }}
-          token: ${{ secrets.RUSTRA_READ_TOKEN }}
+          repository: loopy-lim/unikit-bridge
           path: unikit/rustra
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
+      - name: Build unikit-bridge CLI
+        working-directory: unikit/rustra
+        run: bun install --ignore-scripts && bun run build
       - name: Install dependencies and generate Xcode project
         working-directory: ll3/one
         run: |
           brew install xcodegen
-          bun install --frozen-lockfile
+          bun install
           bun run codegen
           cd apps/mobile/ios && xcodegen generate && pod install
       - name: Build iOS archive
@@ -172,6 +211,10 @@ jobs:
         env:
           DEVELOPMENT_TEAM: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          if [ -z "$DEVELOPMENT_TEAM" ]; then
+            echo "APPLE_TEAM_ID secret is required for signed iOS archive."
+            exit 1
+          fi
           xcodebuild -workspace One.xcworkspace \
             -scheme One \
             -configuration Release \

@@ -20,25 +20,29 @@ jobs:
 
   rust-and-workspace:
     runs-on: ubuntu-latest
-    if: vars.RUSTRA_REPO != ''
     steps:
       - uses: actions/checkout@v4
         with:
           path: ll3/one
       - uses: actions/checkout@v4
         with:
-          repository: ${{ vars.RUSTRA_REPO }}
-          token: ${{ secrets.RUSTRA_READ_TOKEN }}
+          repository: loopy-lim/unikit-bridge
           path: unikit/rustra
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
-      - name: Install dependencies
+      - name: Build unikit-bridge CLI
+        working-directory: unikit/rustra
+        run: bun install --ignore-scripts && bun run build
+      - name: Install dependencies and run codegen
         working-directory: ll3/one
-        run: bun install --frozen-lockfile && bun run codegen
+        run: bun install && bun run codegen
       - name: Run full check
         working-directory: ll3/one
         run: bun run check
