@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  api-and-site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: Test Cloudflare Worker API
+        run: bun test apps/api/tests
+      - name: Verify site HTML and static assets
+        run: test -f apps/site/index.html && test -f apps/site/privacy.html && test -f apps/site/demo.js && test -f apps/site/style.css
+
+  rust-and-workspace:
+    runs-on: ubuntu-latest
+    if: vars.RUSTRA_REPO != ''
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: ll3/one
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.RUSTRA_REPO }}
+          token: ${{ secrets.RUSTRA_READ_TOKEN }}
+          path: unikit/rustra
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - name: Install dependencies
+        working-directory: ll3/one
+        run: bun install --frozen-lockfile && bun run codegen
+      - name: Run full check
+        working-directory: ll3/one
+        run: bun run check

@@ -1,1 +1,7 @@
 -keep class dev.unikit.bridge.** { *; }
+-keep class kr.ll3.one.** { *; }
+-keepclassmembers class kr.ll3.one.** { *; }
+-keep class androidx.health.connect.** { *; }
+-keep class androidx.work.** { *; }
+-dontwarn okhttp3.**
+-dontwarn okio.**

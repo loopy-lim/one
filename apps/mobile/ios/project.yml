@@ -25,6 +25,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: kr.ll3.one
         CODE_SIGN_ENTITLEMENTS: OneWidget.entitlements
         INFOPLIST_FILE: One/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         HEADER_SEARCH_PATHS:
           - $(inherited)
           - $(SRCROOT)/../modules/unikit-jsi/generated

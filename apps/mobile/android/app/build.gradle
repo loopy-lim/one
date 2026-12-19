@@ -34,14 +34,28 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        release {
+            def storePath = System.getenv("ONE_UPLOAD_STORE_FILE") ?: findProperty("ONE_UPLOAD_STORE_FILE")
+            if (storePath) {
+                storeFile file(storePath)
+                storePassword System.getenv("ONE_UPLOAD_STORE_PASSWORD") ?: findProperty("ONE_UPLOAD_STORE_PASSWORD")
+                keyAlias System.getenv("ONE_UPLOAD_KEY_ALIAS") ?: findProperty("ONE_UPLOAD_KEY_ALIAS")
+                keyPassword System.getenv("ONE_UPLOAD_KEY_PASSWORD") ?: findProperty("ONE_UPLOAD_KEY_PASSWORD")
+            }
+        }
     }
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
         }
         release {
-            signingConfig signingConfigs.debug
-            minifyEnabled false
+            def hasReleaseSigning = (System.getenv("ONE_UPLOAD_STORE_FILE") ?: findProperty("ONE_UPLOAD_STORE_FILE")) != null
+            if (!hasReleaseSigning && System.getenv("ONE_REQUIRE_RELEASE_SIGNING") == "true") {
+                throw new GradleException("ONE_UPLOAD_STORE_FILE is required when ONE_REQUIRE_RELEASE_SIGNING=true")
+            }
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+            minifyEnabled hasReleaseSigning
+            shrinkResources hasReleaseSigning
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
