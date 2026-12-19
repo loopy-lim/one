@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { HydratedArtifact, MetricCatalogItem } from "@one/core-client/contract";
+import { designOf, themedDesign, WIDGET_THEMES } from "@one/core-client/design";
 import { chatPrompt, localReply, parseArrangement, parseReply } from "../src/surfaces/widgetChat";
 
 const metric = "usage.ai.quota.remaining";
@@ -184,7 +185,7 @@ test("local example prompts create previews directly across metrics and themes",
     chart: "ring",
     goal: 2.5,
   });
-  expect(waterRing.canvas.background).toBe("#FAF3EE");
+  expect(waterRing.canvas.background).toBe("#FBF4EE");
 
   const readingRing = JSON.parse(
     localReply(dailySources, undefined, "매일 독서 30분 링 바이올렛")!.recipeJson!,
@@ -194,5 +195,30 @@ test("local example prompts create previews directly across metrics and themes",
     chart: "ring",
     goal: 30,
   });
-  expect(readingRing.canvas.background).toBe("#161224");
+  expect(readingRing.canvas.background).toBe("#130F21");
+});
+
+test("all 7 widget theme compositions stay inside 360x200 canvas bounds with distinct silhouettes", () => {
+  const signatures = new Set<string>();
+  for (const theme of WIDGET_THEMES) {
+    for (const ring of [true, false]) {
+      const design = themedDesign(theme.id, ring);
+      const parsed = designOf({
+        ...item,
+        artifact: {
+          ...item.artifact,
+          view: {
+            ...item.artifact.view,
+            props: { canvas: JSON.stringify(design) },
+          },
+        },
+      });
+      expect(parsed).toBeDefined();
+      expect(parsed!.layers.length).toBeGreaterThanOrEqual(6);
+      if (!ring) {
+        signatures.add(parsed!.layers.map((l) => `${l.kind}@${l.x},${l.y}`).join("|"));
+      }
+    }
+  }
+  expect(signatures.size).toBe(WIDGET_THEMES.length);
 });

@@ -65,7 +65,7 @@ export function chatPrompt(
       '기기 인증이 필요하면 공식 OAuth 2.0 기기 인증(RFC 8628) 지원 여부를 먼저 확인하세요. 데이터 API와 인증 호스트가 달라도 됩니다. auth:"oauth", oauth:{"deviceOrigin":"https://auth.example.org","devicePath":"/oauth/device/code","tokenOrigin":"https://tokens.example.org","tokenPath":"/oauth/token","verificationOrigin":"https://login.example.org","scope":"metrics.read"}. Origin은 경로를 뺀 공개 HTTPS 주소입니다. deviceOrigin 생략 시 API 호스트, tokenOrigin과 verificationOrigin 생략 시 deviceOrigin을 씁니다. 공식 문서로 확인한 주소와 최소 읽기 권한만 사용하고, 모르면 추측하지 말고 물어보세요. 앱 등록은 One이 처리합니다. 접근 키나 인증 코드는 묻지 마세요.',
       '페이지 순회는 connection에 pagination:{"param":"cursor","next":"meta.next_cursor","maxPages":5}를 추가하세요. next는 다음 커서 값의 경로이며 마지막은 null 또는 생략. 번호 방식은 start:0 또는 1을 추가하고 next는 has_more 불리언 경로입니다. maxPages 2~10, param은 path에 중복 금지, reduce는 single 불가. 한도를 넘으면 실패합니다.',
       '2~4개 API 조합은 첫 connection에 combine:[{"op":"divide","source":{"name":"한도","baseUrl":"https://api.example.org","path":"/limit","field":"limit","auth":"none"}}] 추가. add/subtract/multiply/divide를 순서대로 왼쪽부터 적용합니다. 각 source는 독립적인 connection이며 combine과 주기는 금지합니다. scale,offset은 각 입력에 먼저 적용합니다. 첫 name,unit이 최종 결과 이름과 단위입니다.',
-      "당신이 디자이너입니다. 사용자가 일일이 지시하지 않아도 색상, 구도, 시선 흐름을 직접 결정하세요. stat, ring, calendar 레시피에는 layout 대신 canvas를 추가하세요. trend, scatter는 canvas 없이 반환하세요.",
+      "당신이 디자이너입니다. 사용자가 일일이 지시하지 않아도 색상, 구도, 시선 흐름을 직접 결정하세요. 매번 똑같은 좌우 2분할 박스만 반복하지 말고, 지표 성격에 맞게 다양한 구도(상단 상태바+하단 풀폭 스파크라인 티커, 3분할 벤토 그리드, 좌측 대형 원형 다이얼+우측 수치, 상단 흑백 헤더 밴드 스위스 포스터, 하단 풀폭 막대 호라이즌, 좌측 포인트 바 하드웨어 베젤 등)를 창의적으로 설계하세요. stat, ring, calendar 레시피에는 layout 대신 canvas를 추가하세요. trend, scatter는 canvas 없이 반환하세요.",
       'canvas 형식: {"background":"#10202A","layers":[{"kind":"value","x":20,"y":36,"w":165,"h":72,"color":"#FFFFFF","bold":true}]}. 좌상단을 원점으로 하는 360×200 캔버스. 각 레이어를 순서대로 자유롭게 겹쳐 그립니다. x,y,w,h는 영역 안의 실수, color는 #RRGGBB. 글자 크기는 h에 맞춰 자동 조정됩니다.',
       "kind: value(숫자), unit(단위), delta(증감률), date(기록일), line(선), bars(막대), ring(목표 또는 %), rect(도형, radius 가능), text(문구를 text 필드에). 수치를 지어내지 말고 동적 요소를 사용하세요. 충분한 대비와 여백, 큰 핵심 숫자와 단위를 확보하세요. 기술적 배치 설명은 사용자에게 요구하지 마세요.",
       `최근 대화: ${JSON.stringify(turns.slice(-6))}`,
@@ -131,13 +131,13 @@ export function parseArrangement(request: string): WidgetLayout | undefined {
 }
 
 function detectThemePrompt(request: string): WidgetThemeId | undefined {
-  if (/페이퍼|종이|화이트|코발트|파랑|파란|블루/.test(request)) return "paper";
-  if (/포레스트|초록|녹색|민트|그린|숲/.test(request)) return "forest";
-  if (/미드나잇|밤|네이비|딥블루/.test(request)) return "midnight";
-  if (/선셋|코랄|주황|오렌지|따뜻|빨강/.test(request)) return "sunset";
-  if (/바이올렛|보라|퍼플|라벤더/.test(request)) return "violet";
-  if (/앰버|골드|황금|노랑|노란|에스프레소/.test(request)) return "amber";
-  if (/모노|흑백|무채색|그레이|차콜/.test(request)) return "mono";
+  if (/페이퍼|에디토리얼|종이|화이트|코발트|파랑|파란|블루/.test(request)) return "paper";
+  if (/티커|터미널|미드나잇|밤|네이비|딥블루/.test(request)) return "midnight";
+  if (/벤토|포레스트|초록|녹색|민트|그린|숲/.test(request)) return "forest";
+  if (/호라이즌|선셋|코랄|주황|오렌지|따뜻|빨강/.test(request)) return "sunset";
+  if (/다이얼|게이지|바이올렛|보라|퍼플|라벤더/.test(request)) return "violet";
+  if (/하드웨어|브라운|인스트루먼트|앰버|골드|황금|노랑|노란|에스프레소/.test(request)) return "amber";
+  if (/포스터|스위스|모노|흑백|무채색|그레이|차콜/.test(request)) return "mono";
   return undefined;
 }
 

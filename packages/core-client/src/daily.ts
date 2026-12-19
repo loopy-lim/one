@@ -35,7 +35,7 @@ export const DAILY_METRICS: readonly DailyMetricSpec[] = [
     unit: "분",
     defaultGoal: 30,
     chart: "ring",
-    theme: "amber",
+    theme: "sunset",
     steps: [
       { label: "+15분", delta: 15 },
       { label: "+30분", delta: 30 },
@@ -49,7 +49,7 @@ export const DAILY_METRICS: readonly DailyMetricSpec[] = [
     unit: "분",
     defaultGoal: 90,
     chart: "stat",
-    theme: "midnight",
+    theme: "amber",
     steps: [
       { label: "+25분", delta: 25 },
       { label: "+50분", delta: 50 },
@@ -63,7 +63,7 @@ export const DAILY_METRICS: readonly DailyMetricSpec[] = [
     unit: "잔",
     defaultGoal: 2,
     chart: "stat",
-    theme: "sunset",
+    theme: "mono",
     steps: [{ label: "+1잔", delta: 1 }],
     decimals: 0,
   },
