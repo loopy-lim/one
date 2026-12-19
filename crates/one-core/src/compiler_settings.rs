@@ -7,6 +7,7 @@ use crate::types::{
     UpdateCompilerSettingsInput,
 };
 
+pub(crate) const MODE_MANAGED: &str = "managed";
 pub(crate) const MODE_LOCAL: &str = "local";
 pub(crate) const MODE_BYOK: &str = "byok";
 pub(crate) const TRIGGER_AUTO: &str = "auto";
@@ -141,6 +142,14 @@ pub(crate) fn settings_issues(settings: &CompilerSettings) -> Vec<String> {
     }
     if settings.mode == MODE_BYOK && settings.api_key.is_empty() {
         issues.push("byok는 API 키가 필요합니다".to_string());
+    }
+    if settings.mode == MODE_MANAGED
+        && !settings.base_url.is_empty()
+        && !settings.base_url.starts_with("https://")
+        && !settings.base_url.starts_with("http://127.0.0.1")
+        && !settings.base_url.starts_with("http://localhost")
+    {
+        issues.push("베타 AI 서버 주소는 https://로 시작해야 합니다".to_string());
     }
     issues
 }

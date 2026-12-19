@@ -23,7 +23,7 @@ export async function refreshWidget(id?: string) {
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
     return await refreshHomeWidget(
-      createReactNativeOneClient(),
+      createReactNativeOneClient(NativeModules.OneSecurity),
       homeWidget,
       {
         signal: controller.signal,

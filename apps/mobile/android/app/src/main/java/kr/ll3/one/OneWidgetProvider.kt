@@ -355,9 +355,13 @@ class OneWidgetModule(private val context: ReactApplicationContext) : ReactConte
 
 class OneWidgetPackage : BaseReactPackage() {
   override fun getModule(name: String, reactContext: ReactApplicationContext) =
-    if (name == "OneWidget") OneWidgetModule(reactContext) else null
+    when (name) {
+      "OneWidget" -> OneWidgetModule(reactContext)
+      "OneSecurity" -> OneSecurity(reactContext)
+      else -> null
+    }
 
   override fun getReactModuleInfoProvider() = ReactModuleInfoProvider {
-    mapOf("OneWidget" to ReactModuleInfo("OneWidget", "OneWidget", false, false, false, false))
+    listOf("OneWidget", "OneSecurity").associateWith { ReactModuleInfo(it, it, false, false, false, false) }
   }
 }

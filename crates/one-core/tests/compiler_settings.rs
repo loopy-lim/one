@@ -102,6 +102,55 @@ fn compiler_settings_start_empty_local_and_report_what_is_missing() {
     assert_eq!(byok.settings.mode, "byok");
     assert_eq!(byok.settings.api_key, "sk-test");
     assert_eq!(byok.settings.base_url, "https://api.example.com/v1");
+
+    let managed = engine
+        .update_compiler_settings(&settings(
+            "managed",
+            "https://api.one.ll3.kr/v1",
+            "",
+            "one-beta",
+        ))
+        .unwrap();
+    assert!(managed.ready, "{:?}", managed.issues);
+    assert_eq!(managed.settings.mode, "managed");
+    assert_eq!(managed.settings.base_url, "https://api.one.ll3.kr/v1");
+
+    engine.connect_source("daily", 7).unwrap();
+    let water = engine
+        .widget_chat(WidgetChatInput {
+            recipe_json: serde_json::json!({
+                "title": "물 마시기",
+                "metric": one_core::WATER,
+                "aggregation": "latest",
+                "days": 7,
+                "chart": "ring",
+                "goal": 2.5
+            })
+            .to_string(),
+            parent_id: String::new(),
+            apply: true,
+        })
+        .unwrap();
+    assert_eq!(
+        water
+            .artifact
+            .view
+            .props
+            .get("targetValue")
+            .map(String::as_str),
+        Some("2.5")
+    );
+    for mode in [
+        "cobalt",
+        "emerald",
+        "coral",
+        "violet",
+        "amber",
+        "monochrome",
+    ] {
+        engine.set_signal_mode(mode).unwrap();
+        assert_eq!(engine.signal_mode().unwrap(), mode);
+    }
 }
 
 #[test]

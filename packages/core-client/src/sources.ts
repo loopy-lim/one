@@ -54,22 +54,18 @@ async function record(
   }
 }
 
+export function githubReading(settings: SourceSettings, deps: SyncDeps) {
+  if (!settings.account.trim()) throw new Error("GitHub 사용자명 또는 조직 이름이 필요합니다");
+  return collectGithubSamples({owner: settings.account, repos: settings.repos, token: settings.token || undefined, days: settings.syncDays}, deps);
+}
+
 export async function syncGithub(
   client: OneEngineClient,
   settings: SourceSettings,
   deps: SyncDeps = {},
 ): Promise<SourceSyncResult> {
   try {
-    if (!settings.account.trim()) throw new Error("GitHub 사용자명 또는 조직 이름이 필요합니다");
-    const collected = await collectGithubSamples(
-      {
-        owner: settings.account,
-        repos: settings.repos,
-        token: settings.token || undefined,
-        days: settings.syncDays,
-      },
-      deps,
-    );
+    const collected = await githubReading(settings, deps);
     await client.connectSource({ source: "github", seedDays: 0 });
     await client.ingestSamples({ samples: collected.samples, runTriggers: true });
     const detail = `${collected.repos.length}개 저장소 · ${collected.days}일 · 기록 ${collected.samples.length}건`;

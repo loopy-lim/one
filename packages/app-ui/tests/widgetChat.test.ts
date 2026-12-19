@@ -65,6 +65,24 @@ test("layout edits compose weighted rows without replacing the selected ring", (
   ).toEqual([["chart"], ["value", "delta"]]);
 });
 
+test("an empty catalog can start an API conversation without issuing a request", () => {
+  const prompt = chatPrompt([],undefined,[],"Show campus occupancy");
+  expect(prompt).toContain('"connection"');
+  expect(prompt).toContain('"$api"');
+  expect(prompt).toContain('"issuer"');
+  expect(parseReply('{"question":"Please give me the API key"}').question).toContain("대화에 쓰지 마세요");
+  const connection={name:"Seats",baseUrl:"https://campus.example.org",path:"/library",auth:"none",field:"seats.available"};
+  const recipe={title:"Seats",days:7,aggregation:"latest",chart:"stat"};
+  const reply=parseReply(JSON.stringify({connection,recipe}));
+  expect(reply.proposal?.plan.intervalMinutes).toBe(0);
+  expect(reply.proposal?.recipeJson).toBe(JSON.stringify(recipe));
+  const oauth={issuer:'https://accounts.example.org',scope:'seats.read'};
+  const pending={...connection,auth:'oauth',oauth};
+  expect(parseReply(JSON.stringify({connection:pending,recipe})).proposal?.plan.oauth).toEqual(oauth);
+  expect(()=>parseReply(JSON.stringify({connection:{...pending,oauth:{...oauth,clientId:'untrusted'}},recipe}))).toThrow();
+  expect(()=>parseReply(JSON.stringify({connection:{...connection,auth:"cookie"},recipe}))).toThrow();
+});
+
 test("AI receives the recent exchange and recipe, not the hydrated readings", () => {
   const prompt = chatPrompt(
     sources,
@@ -139,4 +157,42 @@ test("local example prompts create previews directly across metrics and themes",
 
   const dark = JSON.parse(localReply(allSources, item, "어두운 테마로 바꾸기")!.recipeJson!);
   expect(dark.canvas.background).toBe("#101B19");
+
+  const dailySources = [
+    ...allSources,
+    {
+      connected: true,
+      key: "daily.water.liters",
+      displayName: "물 마시기",
+      unit: "L",
+      defaultAggregation: "sum",
+    },
+    {
+      connected: true,
+      key: "daily.reading.minutes",
+      displayName: "독서",
+      unit: "분",
+      defaultAggregation: "sum",
+    },
+  ] as MetricCatalogItem[];
+
+  const waterRing = JSON.parse(
+    localReply(dailySources, undefined, "물 마시기 목표 2.5L 선셋 테마")!.recipeJson!,
+  );
+  expect(waterRing).toMatchObject({
+    metric: "daily.water.liters",
+    chart: "ring",
+    goal: 2.5,
+  });
+  expect(waterRing.canvas.background).toBe("#FAF3EE");
+
+  const readingRing = JSON.parse(
+    localReply(dailySources, undefined, "매일 독서 30분 링 바이올렛")!.recipeJson!,
+  );
+  expect(readingRing).toMatchObject({
+    metric: "daily.reading.minutes",
+    chart: "ring",
+    goal: 30,
+  });
+  expect(readingRing.canvas.background).toBe("#161224");
 });

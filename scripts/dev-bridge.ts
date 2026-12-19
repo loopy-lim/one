@@ -31,6 +31,8 @@ const handlers: Record<string, (input: unknown) => Promise<unknown>> = {
   removeUserPolicy: (input) =>
     client.removeUserPolicy(input as Parameters<OneEngineClient["removeUserPolicy"]>[0]),
   getCompilerPayload: (input) => client.getCompilerPayload(input as Record<string, never>),
+  apiReading: (input) => client.apiReading(input as Parameters<OneEngineClient["apiReading"]>[0]),
+  apiWidget: (input) => client.apiWidget(input as Parameters<OneEngineClient["apiWidget"]>[0]),
   widgetChat: (input) => client.widgetChat(input as Parameters<OneEngineClient["widgetChat"]>[0]),
   submitCompiledArtifact: (input) =>
     client.submitCompiledArtifact(
@@ -49,6 +51,9 @@ const handlers: Record<string, (input: unknown) => Promise<unknown>> = {
     ),
   recordSourceSync: (input) =>
     client.recordSourceSync(input as Parameters<OneEngineClient["recordSourceSync"]>[0]),
+  setCredential: (input) => client.setCredential(input as Parameters<OneEngineClient["setCredential"]>[0]),
+  protectCredential: (input) => client.protectCredential(input as Parameters<OneEngineClient["protectCredential"]>[0]),
+  markFeedRead: (input) => client.markFeedRead(input as Parameters<OneEngineClient["markFeedRead"]>[0]),
   setSignalMode: (input) =>
     client.setSignalMode(input as Parameters<OneEngineClient["setSignalMode"]>[0]),
 };

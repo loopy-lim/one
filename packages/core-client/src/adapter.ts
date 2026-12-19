@@ -44,6 +44,8 @@ export interface GeneratedRustraModule {
   }): Promise<AppSnapshot>;
   removeUserPolicy(input: { policyId: string }): Promise<AppSnapshot>;
   getCompilerPayload(input: Record<string, unknown>): Promise<CompilerPayload>;
+  apiReading(input: Required<Parameters<OneEngineClient["apiReading"]>[0]>):Promise<AppSnapshot>;
+  apiWidget(input: import("./contract").ApiWidgetInput): Promise<{item: HydratedArtifact}>;
   widgetChat(input: { recipeJson: string; parentId: string; apply: boolean }): Promise<{ item: HydratedArtifact }>;
   submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
   getCompilerState(input: Record<string, unknown>): Promise<CompilerState>;
@@ -51,6 +53,9 @@ export interface GeneratedRustraModule {
   recordCompilerRun(input: RecordCompilerRunInput): Promise<CompilerState>;
   updateSourceSettings(input: UpdateSourceSettingsInput): Promise<AppSnapshot>;
   recordSourceSync(input: RecordSourceSyncInput): Promise<AppSnapshot>;
+  setCredential: OneEngineClient["setCredential"];
+  protectCredential: OneEngineClient["protectCredential"];
+  markFeedRead(input: { keys: string[] }): Promise<AppSnapshot>;
   setSignalMode(input: { mode: string }): Promise<AppSnapshot>;
 }
 
@@ -118,6 +123,14 @@ export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
       await ready();
       return mod.getCompilerPayload(input);
     },
+    async apiReading(input) {
+      await ready();
+      return mod.apiReading({sealedInputs:"",previousInputs:"",...input});
+    },
+    async apiWidget(input) {
+      await ready();
+      return (await mod.apiWidget(input)).item;
+    },
     async widgetChat(input) {
       await ready();
       return (await mod.widgetChat({ ...input, parentId: input.parentId ?? "" })).item;
@@ -145,6 +158,18 @@ export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
     async recordSourceSync(input) {
       await ready();
       return mod.recordSourceSync(input);
+    },
+    async setCredential(input) {
+      await ready();
+      return mod.setCredential(input);
+    },
+    async protectCredential(input) {
+      await ready();
+      return mod.protectCredential(input);
+    },
+    async markFeedRead(input) {
+      await ready();
+      return mod.markFeedRead(input);
     },
     async setSignalMode(input) {
       await ready();

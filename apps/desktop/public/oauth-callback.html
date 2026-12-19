@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ko"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>One 로그인</title>
+<body>One으로 돌아가세요. 이 창은 닫아도 됩니다.
+<script>
+const oauthCallback = location.href;
+history.replaceState(null, '', location.pathname);
+const state = new URL(oauthCallback).searchParams.get('state');
+if (/^[A-Za-z0-9_-]{43}$/.test(state)) {
+  const channel = new BroadcastChannel('one-oauth-' + state);
+  channel.postMessage(oauthCallback);
+  channel.close();
+  window.close();
+}
+</script></body></html>

@@ -1,6 +1,8 @@
 import type { NormalizedMetricSample } from "./contract";
 
-export const GITHUB_API = "https://api.github.com";
+import { bearer, GITHUB_SCOPE } from "./security";
+
+export const GITHUB_API = GITHUB_SCOPE;
 export const GITHUB_COMMITS = "github.commits.daily";
 export const GITHUB_PRS = "github.prs.merged";
 export const DEFAULT_REPO_LIMIT = 6;
@@ -104,11 +106,12 @@ async function githubJson<T>(
     "user-agent": "one-personal-dashboard",
     "x-github-api-version": "2022-11-28",
   };
-  if (token) headers.authorization = `Bearer ${token}`;
   const url = new URL(path, GITHUB_API);
   if (url.origin !== GITHUB_API) throw new GithubApiError("잘못된 GitHub API 주소입니다", 0);
+  if (token) headers.authorization = await bearer(GITHUB_SCOPE, token);
   const response = await fetchImpl(url.toString(), {
     method: "GET",
+    redirect: "error",
     headers,
     signal: deps.signal,
   });

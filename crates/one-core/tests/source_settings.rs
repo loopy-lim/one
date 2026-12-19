@@ -35,8 +35,8 @@ fn commits(snapshot: &AppSnapshot) -> &MetricCatalogItem {
 fn source_settings_start_in_sample_mode_with_a_thirty_day_window() {
     let mut engine = support::engine();
     let snapshot = engine.snapshot().unwrap();
-    assert_eq!(snapshot.source_settings.len(), 4);
-    for (index, source) in ["github", "health_connect", "healthkit", "usage"]
+    assert_eq!(snapshot.source_settings.len(), 5);
+    for (index, source) in ["github", "health_connect", "healthkit", "usage", "daily"]
         .iter()
         .enumerate()
     {

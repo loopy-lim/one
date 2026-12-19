@@ -12,17 +12,33 @@ import {
   useUnikitTheme,
   type UnikitColorScheme,
 } from "@unikit-bridge/ui";
-import { Pressable, Text, View } from "@unikit-bridge/ui/primitives";
+import {
+  ArrowLeftIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  ChevronDownIcon,
+  Pressable,
+  Text,
+  View,
+} from "@unikit-bridge/ui/primitives";
 import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
 import { measurement } from "@one/core-client/metricDisplay";
 import type { HealthConnectConnector } from "@one/core-client/sources";
-import { useChartPalette } from "../primitives/palette";
+import {
+  resolveChartPalette,
+  SIGNAL_MODE_OPTIONS,
+  signalModeLabel,
+  useChartPalette,
+} from "../primitives/palette";
 import type { Engine } from "../useEngine";
 import type { CompilerController } from "../useCompiler";
 import type { SourceSyncController } from "../useSourceSync";
 import { compileExample } from "./compileExample";
 import { CompilerSettingsCard } from "./CompilerSettings";
+import { DailySourcePanel } from "./DailyQuickLog";
 import { SourceRow } from "./SourceConnect";
+import { ApiConnections } from "./ApiPermission";
+import { Security, securityEntries } from "./Security";
 import { UsageSource } from "./UsageSource";
 
 const sourceDefs = [
@@ -42,11 +58,6 @@ const themeOptions: ReadonlyArray<readonly [UnikitColorScheme, string, string]> 
   ["light", "라이트", "밝은 바탕"],
   ["dark", "다크", "어두운 바탕"],
 ];
-
-const signalOptions = [
-  ["cobalt", "코발트"],
-  ["monochrome", "순수 흑백"],
-] as const;
 
 function AppearanceCard({ engine, signalMode }: { engine: Engine; signalMode: string }) {
   const { client, busy, mutate } = engine;
@@ -85,27 +96,32 @@ function AppearanceCard({ engine, signalMode }: { engine: Engine; signalMode: st
         <CardHeader>
           <CardTitle className="text-base">기본 차트 색상</CardTitle>
           <CardDescription>
-            그래프와 링의 강조 색상을 고릅니다. 코발트가 기본이며, 순수 흑백은 모든 차트를
-            무채색으로 표시합니다.
+            그래프와 링의 강조 색상을 고릅니다. 선택한 색상은 이 기기에 저장됩니다.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex-row flex-wrap gap-2">
-          {signalOptions.map(([mode, label]) => (
-            <Button
-              key={mode}
-              size="sm"
-              variant={signalMode === mode ? "default" : "outline"}
-              accessibilityRole="button"
-              accessibilityLabel={`${label} 차트 색상`}
-              aria-pressed={signalMode === mode}
-              disabled={busy}
-              onPress={() =>
-                mutate(() => client.setSignalMode({ mode }), "차트 포인트 색상을 저장했습니다.")
-              }
-            >
-              {label}
-            </Button>
-          ))}
+          {SIGNAL_MODE_OPTIONS.map(({ mode, label }) => {
+            const swatch = resolveChartPalette(activeScheme, mode).signal;
+            return (
+              <Button
+                key={mode}
+                size="sm"
+                variant={signalMode === mode ? "default" : "outline"}
+                accessibilityRole="button"
+                accessibilityLabel={`${label} 차트 색상`}
+                aria-pressed={signalMode === mode}
+                disabled={busy}
+                onPress={() =>
+                  mutate(() => client.setSignalMode({ mode }), "차트 포인트 색상을 저장했습니다.")
+                }
+              >
+                <ChartSurface width={10} height={10}>
+                  <ChartCircle cx={5} cy={5} r={4.5} fill={swatch} />
+                </ChartSurface>
+                {label}
+              </Button>
+            );
+          })}
         </CardContent>
       </Card>
     </View>
@@ -155,7 +171,18 @@ export function GrowthLab({
     );
   }
 
-  const sources = [["usage", "API 사용량", "일일 비용과 AI 잔여 한도"], ...sourceDefs] as const;
+  const sources = [
+    ["daily", "일상 기록", "물 마시기 · 독서 · 집중 · 커피 · 습관"],
+    ["usage", "API 사용량", "일일 비용과 AI 잔여 한도"],
+    ...sourceDefs,
+  ] as const;
+  const credentials = securityEntries(snapshot, compiler.state?.settings);
+  const savedCount = new Set(
+    [
+      ...Object.values(snapshot.credentials),
+      ...credentials.map((entry) => entry.credential),
+    ].filter(Boolean),
+  ).size;
   const groups = [
     {
       title: "AI 디자인",
@@ -164,7 +191,13 @@ export function GrowthLab({
           id: "ai",
           name: "AI 연결",
           hint: compiler.state?.ready
-            ? `${compiler.state.settings.mode === "byok" ? "클라우드 API" : "개인 서버"} · ${compiler.state.settings.model}`
+            ? `${
+                compiler.state.settings.mode === "managed"
+                  ? "One 베타 AI"
+                  : compiler.state.settings.mode === "byok"
+                    ? "클라우드 API"
+                    : "개인 서버"
+              } · ${compiler.state.settings.model}`
             : "미연결 · 기기 프리셋 사용 중",
           state: compiler.state?.ready ? "연결됨" : "연결하기",
           active: Boolean(compiler.state?.ready),
@@ -187,13 +220,15 @@ export function GrowthLab({
             ? id === "healthkit" || (id === "health_connect" && !healthConnect)
               ? "샘플만 가능"
               : "연결하기"
-            : !setting?.realData
-              ? "샘플"
-              : id === "usage"
-                ? setting.token
-                  ? "OpenRouter"
-                  : "직접 입력"
-                : "연결됨";
+            : id === "daily"
+              ? "사용 중"
+              : !setting?.realData
+                ? "샘플"
+                : id === "usage"
+                  ? setting.token
+                    ? "OpenRouter"
+                    : "직접 입력"
+                  : "연결됨";
           return { id, name, hint, state, active: linked };
         }),
     },
@@ -201,10 +236,17 @@ export function GrowthLab({
       title: "환경설정",
       rows: [
         {
+          id: "security",
+          name: "보안",
+          hint: "API 키와 로그인 인증 관리",
+          state: savedCount ? `인증 ${savedCount}개` : "등록하기",
+          active: undefined,
+        },
+        {
           id: "appearance",
           name: "화면",
           hint: "라이트·다크 테마와 차트 포인트 색상",
-          state: `${colorScheme === "dark" ? "다크" : "라이트"} · ${snapshot.signalMode === "cobalt" ? "코발트" : "흑백"}`,
+          state: `${colorScheme === "dark" ? "다크" : "라이트"} · ${signalModeLabel(snapshot.signalMode)}`,
           active: undefined,
         },
         {
@@ -256,7 +298,7 @@ export function GrowthLab({
                       {!!hint && <Text className="text-xs text-muted-foreground">{hint}</Text>}
                     </View>
                     {!!state && <Text className="text-sm text-muted-foreground">{state}</Text>}
-                    <Text className="text-xl text-muted-foreground">›</Text>
+                    <ChevronRightIcon className="size-4 text-muted-foreground" />
                   </Pressable>
                 </View>
               ))}
@@ -272,15 +314,25 @@ export function GrowthLab({
       {isDesktop && (
         <View className="hidden flex-row md:flex">
           <Button size="sm" variant="ghost" onPress={() => open()}>
-            ‹ 설정
+            <ArrowLeftIcon className="size-4 text-foreground" />
+            설정
           </Button>
         </View>
       )}
-      {page === "ai" && <CompilerSettingsCard compiler={compiler} />}
+      {page === "security" && (
+        <>
+          <Security engine={engine} entries={credentials} open={open} />
+          <ApiConnections engine={engine} />
+        </>
+      )}
+      {page === "ai" && <CompilerSettingsCard compiler={compiler} snapshot={snapshot} />}
       {sources.some(([key]) => key === page) && (
         <Card className="border-border bg-card py-5">
           <CardContent className="gap-4">
-            {page === "usage" && <UsageSource engine={engine} sync={sourceSync} />}
+            {page === "daily" && <DailySourcePanel snapshot={snapshot} engine={engine} />}
+            {page === "usage" && (
+              <UsageSource engine={engine} sync={sourceSync} ai={compiler.state?.settings} />
+            )}
             {sourceDefs.map(([key, title], index) => {
               if (key !== page) return null;
               const metrics = snapshot.sources.filter((metric) => metric.source === key);
@@ -398,7 +450,12 @@ export function GrowthLab({
               className="self-start"
               onPress={() => setShowTools(!showTools)}
             >
-              {showTools ? "시뮬레이션 · 진단 접기" : "시뮬레이션 · 진단 도구 ›"}
+              {showTools ? "개발자 진단 도구 접기" : "개발자 진단 도구"}
+              {showTools ? (
+                <ChevronUpIcon className="size-4 text-foreground" />
+              ) : (
+                <ChevronDownIcon className="size-4 text-foreground" />
+              )}
             </Button>
             {showTools && (
               <Card className="border-border bg-card py-5">

@@ -56,6 +56,10 @@ fn window_value(window: &DailyPoints, aggregation: Aggregation) -> f64 {
     aggregate(&values, aggregation)
 }
 
+fn feed_key(item: &HydratedArtifact) -> String {
+    format!("{}:{}", item.artifact.id, item.artifact.version)
+}
+
 fn window_values(
     current: &DailyPoints,
     previous: &DailyPoints,
@@ -468,6 +472,19 @@ impl Engine {
         })
     }
 
+    pub fn mark_feed_read(&self, keys: &[String]) -> Result<AppSnapshot> {
+        let mut snapshot = self.snapshot()?;
+        snapshot.unread_feed_keys.retain(|key| !keys.contains(key));
+        let read = snapshot
+            .auto_feed
+            .iter()
+            .map(feed_key)
+            .filter(|key| !snapshot.unread_feed_keys.contains(key))
+            .collect::<Vec<_>>();
+        self.store.save_read_feed_keys(&read)?;
+        Ok(snapshot)
+    }
+
     pub fn snapshot(&self) -> Result<AppSnapshot> {
         let mut pinned = Vec::new();
         let mut auto_feed = Vec::new();
@@ -499,7 +516,16 @@ impl Engine {
                 .filter(|hydrated| crate::compiler::is_os_widget_tree(&hydrated.artifact.view))
                 .map(|item| os_widget_mirror(item, &archived)),
         );
+        let read = self.store.read_feed_keys()?;
+        let unread_feed_keys = auto_feed
+            .iter()
+            .map(feed_key)
+            .filter(|key| !read.contains(key))
+            .collect();
         Ok(AppSnapshot {
+            credentials: self.store.credentials()?,
+            api_connections: self.store.api_connections()?,
+            unread_feed_keys,
             db_path: self.db_path().to_string(),
             sources: self.store.catalog()?,
             pinned,

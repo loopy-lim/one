@@ -13,6 +13,7 @@ export type CompilerDraft = Pick<
 >;
 
 export const COMPILER_MODES: ReadonlyArray<readonly [CompilerMode, string]> = [
+  ["managed", "One 베타 AI"],
   ["local", "개인 서버"],
   ["byok", "클라우드 API"],
 ];
@@ -29,11 +30,14 @@ const triggerLabels: Record<CompilerRunTrigger, string> = {
 };
 
 const modeHints: Record<CompilerMode, string> = {
+  managed:
+    "별도 API 키 없이 One 무료 베타 서버로 위젯을 디자인합니다. 원본 기록은 전송하지 않습니다.",
   local: "휴대폰이나 개인 서버의 OpenAI 호환 주소입니다. 호스트만 적으면 /v1를 붙입니다.",
   byok: "자기 API 키로 클라우드 모델을 사용합니다. 지표 요약이 해당 제공자로 전송됩니다.",
 };
 
 const addressPlaceholders: Record<CompilerMode, string> = {
+  managed: "https://api.one.ll3.kr/v1",
   local: "http://192.168.0.7:1234",
   byok: "https://api.openai.com/v1",
 };

@@ -28,6 +28,7 @@ import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import { isWidgetPreview, pinnedLink, resolveQuery } from "../renderer/bindings";
 import { boardCellClass, boardColumns, boardSpans, primitiveLabel } from "../renderer/layout";
 import type { Engine } from "../useEngine";
+import { DailyQuickBar, StarterGallery } from "./DailyQuickLog";
 
 function EmptySurface({
   title,
@@ -208,6 +209,7 @@ function ArtifactCard({
           </View>
         )}
         <A2UIRenderer item={item} onApplyPolicy={busy ? undefined : applyAction} />
+        {!feed && <DailyQuickBar item={item} engine={engine} />}
         {(onChat && recipeOf(item)) || (!feed && onVersions) ? (
           <View className="flex-row flex-wrap gap-2 pt-1">
             {onChat && recipeOf(item) && (
@@ -277,34 +279,13 @@ type SurfaceProps = {
 export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { selected?: string }) {
   const [width, setWidth] = useState(() => getViewport().width);
   const active = snapshot.pinned.filter((item) => item.artifact.status === "active");
-  const hasSources = snapshot.sources.some((s) => s.connected);
   const ordered = selected
     ? [
         ...active.filter((x) => x.artifact.id === selected),
         ...active.filter((x) => x.artifact.id !== selected),
       ]
     : active;
-  if (!active.length)
-    return (
-      <Empty className="border border-solid border-border bg-card">
-        <EmptyTitle>{hasSources ? "고정한 위젯이 없습니다" : "첫 위젯을 만들어 보세요"}</EmptyTitle>
-        <EmptyDescription>
-          {hasSources
-            ? "대화로 나만의 위젯을 만들거나, 인박스에 도착한 제안을 보드에 추가해 보세요."
-            : "GitHub, API 사용량, 건강 기록 중 하나를 연결하면 보드에 나만의 위젯을 모을 수 있어요."}
-        </EmptyDescription>
-        <View className="flex-row flex-wrap justify-center gap-2">
-          <Button onPress={() => go(hasSources ? "chat" : "lab")}>
-            {hasSources ? "대화로 위젯 만들기" : "데이터 연결하기"}
-          </Button>
-          {snapshot.autoFeed.length > 0 && (
-            <Button variant="outline" onPress={() => go("feed")}>
-              {`인박스 보기 (${snapshot.autoFeed.length})`}
-            </Button>
-          )}
-        </View>
-      </Empty>
-    );
+  if (!active.length) return <StarterGallery snapshot={snapshot} engine={engine} go={go} />;
   const spans = boardSpans(ordered);
   return (
     <View

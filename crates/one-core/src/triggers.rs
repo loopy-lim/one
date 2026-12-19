@@ -5,9 +5,9 @@ use unikit_bridge::Result;
 
 use crate::domain::{
     ALERT_COOLDOWN_HOURS, ANOMALY_BASELINE_DAYS, API_COST, AUTO_ADD_APPEND_SERIES, AUTO_ADD_MANUAL,
-    AUTO_ADD_PROPOSE_PATCH, COMMITS, CROSS_DOMAIN_MIN_ABS_R, CROSS_DOMAIN_MIN_DAYS,
-    MATURITY_MIN_DAYS, Primitive, QUOTA_LEFT, SLEEP, STEPS, STEPS_GOAL, Source, Status,
-    SurfaceTarget, TriggerKind,
+    AUTO_ADD_PROPOSE_PATCH, COMMITS, CROSS_DOMAIN_MIN_ABS_R, CROSS_DOMAIN_MIN_DAYS, HABIT,
+    MATURITY_MIN_DAYS, Primitive, QUOTA_LEFT, READING, READING_GOAL, SLEEP, STEPS, STEPS_GOAL,
+    Source, Status, SurfaceTarget, TriggerKind, WATER, WATER_GOAL,
 };
 use crate::engine::{BudgetGate, Engine, ProposalOutcome};
 use crate::hash::stable_id;
@@ -130,6 +130,46 @@ fn evaluation(kind: TriggerKind, proposed: Vec<String>, reasons: Vec<String>) ->
 }
 
 fn starters(source: Source) -> Vec<Draft> {
+    if source == Source::Daily {
+        return vec![
+            Draft::proposal(
+                stable_id("ring", &[WATER]),
+                TriggerKind::Capability,
+                BudgetGate::Exempt,
+                DraftBody {
+                    title: "오늘 물 마시기".into(),
+                    rationale: "하루 2L 목표 대비 오늘 마신 물의 양을 보여줍니다.".into(),
+                    queries: vec![query("q1", WATER, Aggregation::Latest, 7)],
+                    view: templates::progress_ring("물 마시기", "L", WATER_GOAL),
+                    auto_add_policy: AUTO_ADD_MANUAL,
+                },
+            ),
+            Draft::proposal(
+                stable_id("ring", &[READING]),
+                TriggerKind::Capability,
+                BudgetGate::Exempt,
+                DraftBody {
+                    title: "오늘 독서".into(),
+                    rationale: "하루 30분 독서 목표와 최근 7일 기록입니다.".into(),
+                    queries: vec![query("q1", READING, Aggregation::Latest, 7)],
+                    view: templates::progress_ring("독서", "분", READING_GOAL),
+                    auto_add_policy: AUTO_ADD_MANUAL,
+                },
+            ),
+            Draft::proposal(
+                stable_id("heatmap", &[HABIT]),
+                TriggerKind::Capability,
+                BudgetGate::Exempt,
+                DraftBody {
+                    title: "습관 달력".into(),
+                    rationale: "최근 30일 습관 체크 기록을 달력으로 보여줍니다.".into(),
+                    queries: vec![query("q1", HABIT, Aggregation::Sum, 30)],
+                    view: templates::heatmap("습관 달력", "회"),
+                    auto_add_policy: AUTO_ADD_MANUAL,
+                },
+            ),
+        ];
+    }
     if source == Source::Usage {
         return vec![
             Draft::proposal(
@@ -242,7 +282,12 @@ fn capability(engine: &mut Engine) -> Result<TriggerEvaluation> {
     };
     let mut proposed = Vec::new();
     let mut reasons = Vec::new();
-    for source in [Source::Github, Source::HealthConnect, Source::Usage] {
+    for source in [
+        Source::Daily,
+        Source::Github,
+        Source::HealthConnect,
+        Source::Usage,
+    ] {
         let label = source_label(source);
         if !is_connected(source) {
             reasons.push(format!("{label} 미연결"));

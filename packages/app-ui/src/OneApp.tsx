@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, type ComponentType, type ReactNode } from "react";
+import {
+  cachedRoutes,
+  initialNavigation,
+  navigate,
+  routeKey,
+  type Navigation,
+  type SurfaceKey,
+} from "./navigation";
 import type { AppSnapshot, OneEngineClient } from "@one/core-client/contract";
 import { publishHomeWidget, type HomeWidget } from "@one/core-client/homeWidget";
 import type { HealthConnectConnector } from "@one/core-client/sources";
@@ -21,11 +29,12 @@ import {
 } from "@unikit-bridge/ui";
 import { ChartCircle, ChartPath, ChartSurface } from "@unikit-bridge/ui/chart";
 import {
+  ArrowLeftIcon,
+  ChevronRightIcon,
   Pressable,
   ScrollView,
   Text,
   View,
-  type BridgeScrollViewRef,
 } from "@unikit-bridge/ui/primitives";
 import { SignalModeProvider, useChartPalette } from "./primitives/palette";
 import { WidgetComposer } from "./surfaces/WidgetComposer";
@@ -38,9 +47,17 @@ import { useSourceSync, type SourceSyncController } from "./useSourceSync";
 
 export interface OneAppProps {
   homeWidget?: HomeWidget;
+  openVerification?: (url:string)=>Promise<unknown>;
   sharePrompt?: (message: string) => Promise<unknown>;
   client: OneEngineClient;
   platformKind: "mobile" | "desktop";
+  subscribeBack?: (handler: () => boolean) => () => void;
+  screenFrame?: ComponentType<{
+    active: boolean;
+    direction: Navigation["direction"];
+    children: ReactNode;
+  }>;
+  reducedMotion?: boolean;
   defaultDbPath?: string;
   defaultColorScheme?: UnikitColorScheme;
   onColorSchemeChange?: (scheme: UnikitColorScheme) => void;
@@ -48,7 +65,9 @@ export interface OneAppProps {
   githubClientId?: string;
 }
 
-type SurfaceKey = "pinned" | "chat" | "feed" | "widgets" | "lab" | "versions";
+function StaticFrame({ children }: { children: ReactNode }) {
+  return <View className="flex-1 min-h-0">{children}</View>;
+}
 
 const desktopRoutes = [
   ["pinned", "보드", "오늘의 보드"],
@@ -70,6 +89,7 @@ const surfaceTitles: Record<SurfaceKey, string> = {
 const validSurfaces = new Set<SurfaceKey>(["pinned", "chat", "feed", "widgets", "lab", "versions"]);
 
 const sourceLabels = [
+  ["daily", "일상 기록"],
   ["github", "GitHub"],
   ["health_connect", "Health Connect"],
   ["healthkit", "HealthKit"],
@@ -88,7 +108,8 @@ const navPaths = {
 const menuIconPath = "M2 4h12 M2 8h12 M2 12h12";
 
 function CompactNavigationBar({
-  settingsDetail,
+  previous,
+  onBack,
   surface,
   unread,
   isDesktop,
@@ -99,7 +120,8 @@ function CompactNavigationBar({
   unread: number;
   isDesktop: boolean;
   go: (next: SurfaceKey, id?: string) => void;
-  settingsDetail: boolean;
+  previous: string;
+  onBack: () => void;
   onOpenMenu: () => void;
 }) {
   const palette = useChartPalette();
@@ -121,8 +143,9 @@ function CompactNavigationBar({
             오늘의 보드
           </Text>
         ) : (
-          <Button size="sm" variant="ghost" onPress={() => go(settingsDetail ? "lab" : "pinned")}>
-            {settingsDetail ? "‹ 설정" : "‹ 보드"}
+          <Button size="sm" variant="ghost" onPress={onBack}>
+            <ArrowLeftIcon className="size-4 text-foreground" />
+            {previous}
           </Button>
         )}
         <View className="flex-row items-center gap-2">
@@ -134,6 +157,7 @@ function CompactNavigationBar({
           <Button
             size="sm"
             variant="outline"
+            className="relative"
             accessibilityLabel={unread > 0 ? `메뉴, 읽지 않은 제안 ${unread}건` : "메뉴"}
             onPress={onOpenMenu}
           >
@@ -146,7 +170,14 @@ function CompactNavigationBar({
               />
             </ChartSurface>
             메뉴
-            {unread > 0 && <Badge variant="secondary">{`${unread}`}</Badge>}
+            {unread > 0 && (
+              <View
+                aria-hidden
+                pointerEvents="none"
+                className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full"
+                style={{ backgroundColor: palette.signal }}
+              />
+            )}
           </Button>
         </View>
       </View>
@@ -253,7 +284,7 @@ function NavigationMenuDialog({
                   {item.badge > 0 ? (
                     <Badge>{`${item.badge}`}</Badge>
                   ) : (
-                    <Text className="text-lg text-muted-foreground">›</Text>
+                    <ChevronRightIcon className="size-4 text-muted-foreground" />
                   )}
                 </Pressable>
               </View>
@@ -283,6 +314,25 @@ function DesktopRail({
   return (
     <View className="hidden w-56 justify-between border-r border-border bg-card p-5 md:flex">
       <View className="gap-6">
+        <View className="flex-row items-center gap-2.5 px-2">
+          <ChartSurface width={22} height={22}>
+            <ChartPath
+              d="M11 2a9 9 0 1 1 0 18a9 9 0 1 1 0-18"
+              fill="none"
+              stroke={palette.border}
+              strokeWidth={2.5}
+            />
+            <ChartPath
+              d="M11 2A9 9 0 1 1 3.2 15.5"
+              fill="none"
+              stroke={palette.foreground}
+              strokeWidth={2.5}
+            />
+            <ChartCircle cx={11} cy={2.4} r={2.2} fill={palette.signal} />
+          </ChartSurface>
+          <Text className="text-base font-semibold tracking-tight text-foreground">One</Text>
+          <Badge variant="outline">Beta</Badge>
+        </View>
         <View className="gap-1">
           {desktopRoutes.map(([key, name]) => {
             const active = railSurface === key;
@@ -379,6 +429,7 @@ function DesktopRail({
 }
 
 function SurfaceSection({
+  active,
   surface,
   title,
   isDesktop,
@@ -389,10 +440,12 @@ function SurfaceSection({
   healthConnect,
   githubClientId,
   sharePrompt,
+  openVerification,
   homeWidget,
   go,
   selected,
 }: {
+  active: boolean;
   surface: SurfaceKey;
   title: string;
   isDesktop: boolean;
@@ -402,6 +455,7 @@ function SurfaceSection({
   sourceSync: SourceSyncController;
   healthConnect?: HealthConnectConnector;
   githubClientId?: string;
+  openVerification?: OneAppProps['openVerification'];
   sharePrompt?: OneAppProps["sharePrompt"];
   homeWidget?: HomeWidget;
   go: (next: string, id?: string) => void;
@@ -442,12 +496,14 @@ function SurfaceSection({
         <Pinned snapshot={snapshot} engine={engine} go={go} selected={selected} />
       ) : surface === "chat" ? (
         <WidgetComposer
+          active={active}
           key={selected ?? "new"}
           parentId={selected}
           engine={engine}
           compiler={compiler}
           go={go}
           sharePrompt={sharePrompt}
+          openVerification={openVerification}
         />
       ) : surface === "versions" ? (
         <VersionHistory
@@ -486,10 +542,14 @@ function SurfaceSection({
 function Workspace({
   client,
   platformKind,
+  subscribeBack,
+  screenFrame: Frame = StaticFrame,
+  reducedMotion,
   defaultDbPath,
   healthConnect,
   githubClientId,
   sharePrompt,
+  openVerification,
   homeWidget,
 }: OneAppProps) {
   const engine = useEngine(client, defaultDbPath ?? "");
@@ -510,25 +570,39 @@ function Workspace({
       });
     }
   }, [homeWidget, snapshot]);
-  const [surface, setSurface] = useState<SurfaceKey>("pinned");
-  const [selected, setSelected] = useState<string>();
+  const [navigation, setNavigation] = useState(initialNavigation);
+  const routes = navigation.stack;
+  const current = routes.at(-1)!;
+  const parent = routes.at(-2);
+  const backLabel =
+    !parent || parent.surface === "pinned"
+      ? "보드"
+      : parent.surface === "lab" && parent.selected === "security"
+        ? "보안"
+        : surfaceTitles[parent.surface];
+  const { surface } = current;
+  const screens = Frame === StaticFrame ? [current] : cachedRoutes(navigation);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [read, setRead] = useState<Set<string>>(() => new Set());
-  const scroll = useRef<BridgeScrollViewRef>(null);
-  const feed = snapshot?.autoFeed;
-  const keyOf = (id: string, version: number) => `${id}:${version}`;
+  const keys = snapshot?.unreadFeedKeys;
+  const unread = keys?.length ?? 0;
   useEffect(() => {
-    if (surface === "feed" && feed)
-      setRead(new Set(feed.map(({ artifact }) => keyOf(artifact.id, artifact.version))));
-  }, [surface, feed]);
-  const unread =
-    feed?.filter(({ artifact }) => !read.has(keyOf(artifact.id, artifact.version))).length ?? 0;
+    if (surface === "feed" && keys?.length && !engine.busy && !error)
+      void run(() => client.markFeedRead({ keys }), setSnapshot);
+  }, [surface, keys, engine.busy, error]);
+  function back() {
+    if (menuOpen) {
+      setMenuOpen(false);
+      return true;
+    }
+    if (routes.length === 1) return false;
+    setNavigation((state) => navigate(state));
+    return true;
+  }
+  useEffect(() => subscribeBack?.(back), [subscribeBack, routes, menuOpen]);
   function go(next: string, id?: string) {
     const valid = validSurfaces.has(next as SurfaceKey) ? (next as SurfaceKey) : "pinned";
     setMenuOpen(false);
-    setSurface(valid);
-    setSelected(id);
-    scroll.current?.scrollTo({ y: 0, animated: false });
+    setNavigation((state) => navigate(state, { surface: valid, selected: id }));
   }
   const isDesktop = platformKind === "desktop";
   return (
@@ -550,7 +624,8 @@ function Workspace({
         <View className="min-h-0 flex-1 bg-background">
           {snapshot && (
             <CompactNavigationBar
-              settingsDetail={surface === "lab" && !!selected}
+              previous={backLabel}
+              onBack={back}
               surface={surface}
               unread={unread}
               isDesktop={isDesktop}
@@ -558,45 +633,62 @@ function Workspace({
               onOpenMenu={() => setMenuOpen(true)}
             />
           )}
-          <ScrollView ref={scroll} className="min-h-0 flex-1" keyboardShouldPersistTaps="handled">
-            <View className="w-full max-w-5xl self-center gap-5 px-4 pb-12 pt-4 md:px-8 md:pt-7">
-              {error && (
-                <Alert variant="destructive" className="border-border bg-card">
-                  <AlertTitle>요청을 완료하지 못했습니다</AlertTitle>
-                  <AlertDescription>{error}</AlertDescription>
-                  {!snapshot && (
-                    <Button size="sm" variant="outline" onPress={engine.retry}>
-                      다시 열기
-                    </Button>
-                  )}
-                </Alert>
-              )}
-              {!snapshot && !error && (
-                <View className="gap-3">
-                  <Text className="text-sm text-muted-foreground">로컬 저장소 여는 중…</Text>
-                  <Skeleton className="h-5 w-1/3" />
-                  <Skeleton className="h-28 w-full" />
-                </View>
-              )}
-              {snapshot && (
-                <SurfaceSection
-                  surface={surface}
-                  title={surfaceTitles[surface]}
-                  isDesktop={isDesktop}
-                  snapshot={snapshot}
-                  engine={engine}
-                  compiler={compiler}
-                  sourceSync={sourceSync}
-                  healthConnect={healthConnect}
-                  githubClientId={githubClientId}
-                  sharePrompt={sharePrompt}
-                  homeWidget={homeWidget}
-                  go={go}
-                  selected={selected}
-                />
-              )}
-            </View>
-          </ScrollView>
+          <View className="relative min-h-0 flex-1 overflow-hidden">
+            {screens.map((route) => {
+              const active = route === current;
+              return (
+                <Frame
+                  key={routeKey(route)}
+                  active={active}
+                  direction={reducedMotion ? "initial" : navigation.direction}
+                >
+                  <ScrollView className="min-h-0 flex-1" keyboardShouldPersistTaps="handled">
+                    <View className="w-full max-w-5xl self-center gap-5 px-4 pb-12 pt-4 md:px-8 md:pt-7">
+                      {active && error && (
+                        <Alert variant="destructive" className="border-border bg-card">
+                          <AlertTitle>요청을 완료하지 못했습니다</AlertTitle>
+                          <AlertDescription>{error}</AlertDescription>
+                          {!snapshot && (
+                            <Button size="sm" variant="outline" onPress={engine.retry}>
+                              다시 열기
+                            </Button>
+                          )}
+                        </Alert>
+                      )}
+                      {!snapshot && !error && (
+                        <View className="gap-3">
+                          <Text className="text-sm text-muted-foreground">
+                            로컬 저장소 여는 중…
+                          </Text>
+                          <Skeleton className="h-5 w-1/3" />
+                          <Skeleton className="h-28 w-full" />
+                        </View>
+                      )}
+                      {snapshot && (
+                        <SurfaceSection
+                          active={active}
+                          surface={route.surface}
+                          title={surfaceTitles[route.surface]}
+                          isDesktop={isDesktop}
+                          snapshot={snapshot}
+                          engine={engine}
+                          compiler={compiler}
+                          sourceSync={sourceSync}
+                          healthConnect={healthConnect}
+                          githubClientId={githubClientId}
+                          sharePrompt={sharePrompt}
+                          openVerification={openVerification}
+                          homeWidget={homeWidget}
+                          go={go}
+                          selected={route.selected}
+                        />
+                      )}
+                    </View>
+                  </ScrollView>
+                </Frame>
+              );
+            })}
+          </View>
         </View>
         {snapshot && (
           <NavigationMenuDialog

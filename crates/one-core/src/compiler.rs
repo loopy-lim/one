@@ -56,7 +56,7 @@ struct WidgetRecipe {
     aggregation: String,
     days: u32,
     chart: String,
-    goal: Option<u32>,
+    goal: Option<f64>,
     compare: Option<String>,
     layout: Option<Vec<Vec<LayoutBlock>>>,
     canvas: Option<CanvasDesign>,
@@ -197,10 +197,9 @@ fn widget_proposal(
     ) {
         ("stat", None, None) => templates::stat_card(title, &metric.unit),
         ("calendar", None, None) => templates::heatmap(title, &metric.unit),
-        ("ring", Some(goal), None) if goal > 0 => {
-            let goal = f64::from(goal);
+        ("ring", Some(goal), None) if goal.is_finite() && goal > 0.0 => {
             if let Some(saved) = engine.goal_target(&metric.key).map_err(|e| e.to_string())?
-                && saved != goal
+                && (saved - goal).abs() > f64::EPSILON
             {
                 return Err(format!(
                     "{}의 저장된 목표는 {saved}입니다. 같은 목표를 요청하거나 목표 정책을 먼저 변경하세요.",

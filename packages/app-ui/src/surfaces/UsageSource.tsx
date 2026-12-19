@@ -1,12 +1,26 @@
 import { useState } from "react";
 import { Button, Field, FieldLabel, Input, Switch } from "@unikit-bridge/ui";
 import { Text, View } from "@unikit-bridge/ui/primitives";
+import { CredentialField } from "./Security";
+import type { CompilerSettings } from "@one/core-client/contract";
+import { apiScope, isProtected, OPENROUTER } from "@one/core-client/security";
 import { saveUsage } from "@one/core-client/usage";
 import { describeSyncedSource } from "../sourceText";
 import type { Engine } from "../useEngine";
 import type { SourceSyncController } from "../useSourceSync";
 
-export function UsageSource({ engine, sync }: { engine: Engine; sync: SourceSyncController }) {
+export function UsageSource({
+  engine,
+  sync,
+  ai,
+}: {
+  engine: Engine;
+  sync: SourceSyncController;
+  ai?: CompilerSettings;
+}) {
+  const reusableKey =
+    engine.snapshot?.credentials[OPENROUTER] ??
+    (ai && apiScope(ai.baseUrl) === OPENROUTER && isProtected(ai.apiKey) ? ai.apiKey : undefined);
   const { client, snapshot, mutate } = engine;
   const settings = snapshot?.sourceSettings.find((s) => s.source === "usage");
   const connected = snapshot?.sources.some((m) => m.source === "usage" && m.connected);
@@ -98,20 +112,20 @@ export function UsageSource({ engine, sync }: { engine: Engine; sync: SourceSync
                 동기화
               </Button>
             )}
-            {(!settings?.realData || settings.token) && (
+            {
               <Button
                 size="sm"
                 variant="outline"
                 disabled={busy}
                 onPress={() => {
                   setToken(settings?.token ?? "");
-                  setAuto(!!settings?.token && settings.autoSync);
+                  setAuto(settings?.token ? settings.autoSync : true);
                   setEditor("router");
                 }}
               >
-                {settings?.token ? "설정" : "OpenRouter 연결"}
+                {settings?.token ? "설정" : reusableKey ? "다른 키 입력" : "OpenRouter 연결"}
               </Button>
-            )}
+            }
             {connected && (
               <Button
                 size="sm"
@@ -125,6 +139,26 @@ export function UsageSource({ engine, sync }: { engine: Engine; sync: SourceSync
           </View>
         )}
       </View>
+      {!editor && reusableKey && !settings?.token && (
+        <View className="gap-2 rounded-lg bg-muted p-4">
+          <Text className="font-semibold text-foreground">저장한 OpenRouter 키로 연결</Text>
+          <Text className="text-sm text-muted-foreground">
+            저장된 인증으로 일일 비용과 잔여 한도를 조회하고 앱과 홈 위젯에서 자동으로 갱신합니다.
+            지출 한도가 있는 키가 필요합니다. 연결하면 샘플과 직접 입력한 사용량 기록을 대체합니다.
+          </Text>
+          <Button
+            disabled={busy}
+            onPress={() =>
+              mutate(
+                () => saveUsage(client, { token: reusableKey, autoSync: true }),
+                "자동 연결했습니다. 인박스에서 위젯을 확인하세요.",
+              )
+            }
+          >
+            동의하고 자동 연결
+          </Button>
+        </View>
+      )}
       {settings?.lastSyncAt && (
         <Text className="text-xs text-muted-foreground">{describeSyncedSource(settings)}</Text>
       )}
@@ -160,19 +194,17 @@ export function UsageSource({ engine, sync }: { engine: Engine; sync: SourceSync
           ) : (
             <>
               <Text className="text-xs text-muted-foreground">
-                지출 한도가 설정된 OpenRouter 키로 하루 비용과 키별 잔여율을 조회합니다. 키는 기기
-                DB에 저장하며 OpenRouter에만 보냅니다. 키를 바꾸거나 해제하면 기존 키의 기록이
-                삭제됩니다.
+                지출 한도가 설정된 OpenRouter 키로 하루 비용과 키별 잔여율을 조회합니다. 키는
+                기기에서 암호화해 저장하며 OpenRouter에만 보냅니다. 키를 바꾸거나 해제하면 기존 키의
+                기록이 삭제됩니다.
               </Text>
-              <Field>
-                <FieldLabel>OpenRouter API 키</FieldLabel>
-                <Input
-                  accessibilityLabel="OpenRouter API 키"
-                  value={token}
-                  secureTextEntry
-                  onChangeText={setToken}
-                />
-              </Field>
+              <CredentialField
+                label="OpenRouter API 키"
+                value={token}
+                saved={settings?.token}
+                onChange={setToken}
+                placeholder="발급받은 API 키"
+              />
               <View className="flex-row items-center justify-between gap-3">
                 <Text className="text-sm text-foreground">앱과 홈 위젯에서 자동 동기화</Text>
                 <Switch

@@ -47,10 +47,12 @@ describe("compiler status text", () => {
     ).toBe(`수동 · 실패 · ${localStamp(iso)}`);
   });
   test("explains each connection mode", () => {
-    expect(COMPILER_MODES.map(([mode]) => mode)).toEqual(["local", "byok"]);
-    expect(new Set(COMPILER_MODES.map(([, label]) => label)).size).toBe(2);
+    expect(COMPILER_MODES.map(([mode]) => mode)).toEqual(["managed", "local", "byok"]);
+    expect(new Set(COMPILER_MODES.map(([, label]) => label)).size).toBe(3);
+    expect(modeHint("managed")).toContain("무료 베타");
     expect(modeHint("local")).toContain("/v1");
     expect(modeHint("byok")).toContain("API 키");
+    expect(addressPlaceholder("managed")).toMatch(/^https:\/\//);
     expect(addressPlaceholder("local")).toMatch(/^http:\/\//);
     expect(addressPlaceholder("byok")).toMatch(/^https:\/\//);
     expect(modeHint("other")).toBe("");

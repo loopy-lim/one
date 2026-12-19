@@ -358,6 +358,9 @@ pub struct AppSnapshot {
     pub sources: Vec<MetricCatalogItem>,
     pub pinned: Vec<HydratedArtifact>,
     pub auto_feed: Vec<HydratedArtifact>,
+    pub unread_feed_keys: Vec<String>,
+    pub credentials: BTreeMap<String, String>,
+    pub api_connections: BTreeMap<String, ApiConnection>,
     pub os_widgets: Vec<HydratedArtifact>,
     pub archived_count: u32,
     pub policies: Vec<UserPolicyRule>,
@@ -449,6 +452,58 @@ pub struct RecordSourceSyncInput {
     pub source: String,
     pub outcome: String,
     pub detail: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiConnection {
+    pub plan_json: String,
+    pub credential_scope: String,
+    #[serde(default)]
+    pub sealed_inputs: String,
+    pub last_sync: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiWidgetInput {
+    pub plan_json: String,
+    pub recipe_json: String,
+    pub credential: String,
+    pub value: f64,
+    pub apply: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ApiReadingInput {
+    pub metric_key: String,
+    pub last_sync: String,
+    pub value: f64,
+    pub disconnect: bool,
+    pub sealed_inputs: String,
+    pub previous_inputs: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SetCredentialInput {
+    pub scope: String,
+    pub credential: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtectCredentialInput {
+    pub connection: String,
+    pub previous: String,
+    pub protected: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkFeedReadInput {
+    pub keys: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]

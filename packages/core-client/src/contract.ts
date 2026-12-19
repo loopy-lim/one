@@ -1,6 +1,6 @@
 export type MetricKind = "counter" | "gauge" | "duration" | "event";
 export type AggregationType = "sum" | "avg" | "latest" | "max" | "min";
-export type MetricDomain = "health" | "dev" | "time" | "finance" | "system";
+export type MetricDomain = "daily" | "health" | "dev" | "time" | "finance" | "system" | "custom";
 export type ArtifactStatus = "proposed" | "active" | "patch_pending" | "archived";
 export type SurfaceTarget = "app_pinned" | "app_autofeed" | "os_widget";
 export type AutoAddPolicy = "append_series" | "propose_patch" | "propose_widget";
@@ -10,7 +10,7 @@ export type PolicyActionType =
   | "reject_pattern"
   | "goal_target";
 export type TriggerKind = "capability" | "maturity" | "cross_domain" | "anomaly_decay";
-export type SignalMode = "cobalt" | "monochrome";
+export type SignalMode = "cobalt" | "emerald" | "coral" | "violet" | "amber" | "monochrome";
 
 export type SemanticPrimitiveId =
   | "MetricStatCard"
@@ -217,7 +217,7 @@ export interface CompilerPayload {
   rawTelemetryIncluded: boolean;
 }
 
-export type CompilerMode = "local" | "byok";
+export type CompilerMode = "managed" | "local" | "byok";
 export type CompilerRunTrigger = "auto" | "manual";
 export type CompilerRunOutcome = "accepted" | "rejected" | "failed";
 
@@ -266,7 +266,7 @@ export interface NotificationBudgetStatus {
   proposedThisWeek: number;
 }
 
-export type SourceKey = "github" | "health_connect" | "healthkit";
+export type SourceKey = "github" | "health_connect" | "healthkit" | "usage";
 
 export interface SourceSettings {
   source: string;
@@ -299,12 +299,30 @@ export interface RecordSourceSyncInput {
   detail: string;
 }
 
+export interface ApiConnectionRecord {
+  planJson: string;
+  credentialScope: string;
+  sealedInputs?: string;
+  lastSync: string;
+}
+
+export interface ApiWidgetInput {
+  planJson: string;
+  credential: string;
+  recipeJson: string;
+  value: number;
+  apply: boolean;
+}
+
 export interface AppSnapshot {
   dbPath: string;
   sources: MetricCatalogItem[];
   sourceSettings: SourceSettings[];
   pinned: HydratedArtifact[];
   autoFeed: HydratedArtifact[];
+  unreadFeedKeys: string[];
+  credentials: Record<string, string>;
+  apiConnections: Record<string, ApiConnectionRecord>;
   osWidgets: HydratedArtifact[];
   archivedCount: number;
   policies: UserPolicyRule[];
@@ -328,6 +346,8 @@ export interface SubmitCompiledOutput {
 }
 
 export interface OneEngineClient {
+  browserOAuth?: import('./browserOAuth').BrowserOAuth;
+  publicClients?: import('./oauthClients').ClientCache;
   initStore(input: { dbPath: string }): Promise<AppSnapshot>;
   getSnapshot(input: Record<string, never>): Promise<AppSnapshot>;
   connectSource(input: { source: string; seedDays: number }): Promise<AppSnapshot>;
@@ -355,6 +375,8 @@ export interface OneEngineClient {
   }): Promise<AppSnapshot>;
   removeUserPolicy(input: { policyId: string }): Promise<AppSnapshot>;
   getCompilerPayload(input: Record<string, never>): Promise<CompilerPayload>;
+  apiWidget(input: ApiWidgetInput): Promise<HydratedArtifact>;
+  apiReading(input: {metricKey:string; lastSync:string; value:number; disconnect:boolean; sealedInputs?:string; previousInputs?:string}): Promise<AppSnapshot>;
   widgetChat(input: WidgetChatInput): Promise<HydratedArtifact>;
   submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
   getCompilerState(input: Record<string, never>): Promise<CompilerState>;
@@ -362,5 +384,8 @@ export interface OneEngineClient {
   recordCompilerRun(input: RecordCompilerRunInput): Promise<CompilerState>;
   updateSourceSettings(input: UpdateSourceSettingsInput): Promise<AppSnapshot>;
   recordSourceSync(input: RecordSourceSyncInput): Promise<AppSnapshot>;
+  setCredential(input: {scope: string; credential: string}): Promise<AppSnapshot>;
+  protectCredential(input: { connection: string; previous: string; protected: string }): Promise<AppSnapshot>;
+  markFeedRead(input: { keys: string[] }): Promise<AppSnapshot>;
   setSignalMode(input: { mode: SignalMode }): Promise<AppSnapshot>;
 }

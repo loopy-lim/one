@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "@unikit-bridge/ui";
-import { syncGithub, syncHealthConnect, type HealthConnectConnector, type SourceSyncResult } from "@one/core-client/sources";
-import { syncUsage } from "@one/core-client/usage";
+import {
+  syncHealthConnect,
+  type HealthConnectConnector,
+  type SourceSyncResult,
+} from "@one/core-client/sources";
+import { due, refreshApi } from "@one/core-client/api";
+import { automaticConnection, connections } from "@one/core-client/connections";
 import type { Engine } from "./useEngine";
 
 const labels: Record<string, string> = {
-  github: "GitHub",
   health_connect: "Health Connect",
-  usage: "OpenRouter",
+  ...Object.fromEntries([...connections].map(([id, connection]) => [id, connection.label])),
 };
 
 export interface SourceSyncController {
@@ -19,7 +23,10 @@ function failed(source: string, detail: string): SourceSyncResult {
   return { source, outcome: "failed", detail };
 }
 
-export function useSourceSync(engine: Engine, healthConnect?: HealthConnectConnector): SourceSyncController {
+export function useSourceSync(
+  engine: Engine,
+  healthConnect?: HealthConnectConnector,
+): SourceSyncController {
   const [syncing, setSyncing] = useState<string>();
   const busy = useRef(false);
   const latest = useRef(engine);
@@ -27,7 +34,10 @@ export function useSourceSync(engine: Engine, healthConnect?: HealthConnectConne
 
   async function sync(source: string, quiet = false): Promise<SourceSyncResult> {
     if (busy.current) {
-      if (!quiet) toast.error(`${labels[source] ?? source} 동기화에 실패했습니다.`, { description: "이미 동기화 중입니다" });
+      if (!quiet)
+        toast.error(`${labels[source] ?? source} 동기화에 실패했습니다.`, {
+          description: "이미 동기화 중입니다",
+        });
       return failed(source, "이미 동기화 중입니다");
     }
     busy.current = true;
@@ -37,13 +47,11 @@ export function useSourceSync(engine: Engine, healthConnect?: HealthConnectConne
       const snapshot = await current.client.getSnapshot({});
       const settings = snapshot.sourceSettings.find((item) => item.source === source);
       let result: SourceSyncResult;
-      if (source === "github") {
+      const connection = connections.get(source);
+      if (connection) {
         result = settings?.realData
-          ? await syncGithub(current.client, settings)
-          : failed(source, "GitHub 실제 연결 설정이 없습니다");
-      } else if (source === "usage" && settings) {
-        const updated = await syncUsage(current.client, settings);
-        result = { source, outcome: "accepted", detail: "API 비용과 AI 잔여 한도를 갱신했습니다.", snapshot: updated };
+          ? await connection.sync(current.client, settings)
+          : failed(source, "실제 연결 설정이 없습니다");
       } else if (source === "health_connect") {
         result = healthConnect
           ? await syncHealthConnect(current.client, healthConnect, settings?.syncDays ?? 30)
@@ -53,7 +61,8 @@ export function useSourceSync(engine: Engine, healthConnect?: HealthConnectConne
       }
       if (result.snapshot) latest.current.setSnapshot(result.snapshot);
       const label = labels[source] ?? source;
-      if (result.outcome === "accepted") toast.success(`${label} 동기화를 마쳤습니다.`, { description: result.detail });
+      if (result.outcome === "accepted")
+        toast.success(`${label} 동기화를 마쳤습니다.`, { description: result.detail });
       else toast.error(`${label} 동기화에 실패했습니다.`, { description: result.detail });
       return result;
     } catch (cause) {
@@ -72,10 +81,20 @@ export function useSourceSync(engine: Engine, healthConnect?: HealthConnectConne
     if (!snapshot) return;
     let active = true;
     void (async () => {
+      for (const [key, record] of Object.entries(snapshot.apiConnections)) {
+        if (!active) return;
+        try {
+          if (!due(record)) continue;
+          const updated = await refreshApi(latest.current.client, snapshot, key);
+          if (active) latest.current.setSnapshot(updated);
+        } catch {
+          if (active) toast.error("API 갱신에 실패해 마지막 기록을 유지합니다.");
+        }
+      }
       for (const item of snapshot.sourceSettings) {
         if (!active) return;
         if (!item.realData || !item.autoSync) continue;
-        if (item.source === "github" || item.source === "usage") {
+        if (automaticConnection(item)) {
           await sync(item.source, true);
         } else if (item.source === "health_connect" && healthConnect) {
           const granted = await healthConnect.hasAccess().catch(() => false);
@@ -83,7 +102,9 @@ export function useSourceSync(engine: Engine, healthConnect?: HealthConnectConne
         }
       }
     })();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [loaded, healthConnect]);
 
   return { syncing, sync };

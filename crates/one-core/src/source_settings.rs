@@ -93,6 +93,7 @@ impl Engine {
             Source::HealthConnect,
             Source::HealthKit,
             Source::Usage,
+            Source::Daily,
         ]
         .into_iter()
         .map(|source| self.source_settings(source))

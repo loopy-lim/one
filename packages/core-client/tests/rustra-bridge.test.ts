@@ -1,10 +1,18 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proposeWidget, runCompilerGrowth, widgetPrompt } from "../src/compiler";
 import type { CompilerPayload, SignalMode } from "../src/contract";
 import { createBunOneClient, disposeBunOneClient } from "../src/bun";
+import { connections } from "../src/connections";
+import { createHash } from 'node:crypto';
+import {discoverOAuth,resolveClientId} from '../src/oauthClients';
+import { webProof, mobileRedirect } from '../src/browserOAuth';
+import { authorizeBrowser, authorizeDevice, executePlan, oauthTargets, packInputs, parsePlan, queryApi, refreshApi } from "../src/api";
+import { secureClient, OPENROUTER, isProtected, sealForPreview, unavailable } from "../src/security";
+import { webVault } from "../src/webVault";
+import { probeCompiler } from "../src/compiler";
 import { syncGithub } from "../src/sources";
 import { designOf, signatureDesign } from "../src/design";
 import { saveUsage, usageSamples } from "../src/usage";
@@ -647,6 +655,298 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     expect(cards.join()).not.toContain(input.token);
     expect(JSON.stringify(await client.getCompilerPayload({}))).not.toContain(input.token);
     await client.initStore({ dbPath });
+  });
+
+  test("scoped credentials migrate without deleting readings and can be reused after restart", async () => {
+    const store = { dbPath: join(tempDir, "protected.sqlite") };
+    const secret = "fixture-not-a-live-credential";
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const vault = webVault(async () => key);
+    const secured = secureClient(client, vault, connections);
+    const fetch = async (url: string, init?: RequestInit) => {
+      expect(url).toBe(`${OPENROUTER}/key`);
+      expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${secret}`);
+      expect(init?.redirect).toBe("error");
+      return Response.json({ data: { usage_daily: 1.23, limit: 10, limit_remaining: 5 } });
+    };
+    try {
+      await client.initStore(store);
+      await client.updateCompilerSettings({ mode: "byok", baseUrl: OPENROUTER, model: "fixture", apiKey: secret, autoGrow: false });
+      const before = await saveUsage(client, {token:secret, autoSync:true}, {fetch});
+      const migrated = await secured.initStore(store);
+      expect(migrated.sources).toEqual(before.sources);
+      expect(migrated.autoFeed).toEqual(before.autoFeed);
+      expect(JSON.stringify(migrated)).not.toContain(secret);
+      const ai = (await secured.getCompilerState({})).settings;
+      expect(isProtected(ai.apiKey)).toBe(true);
+      expect(readFileSync(store.dbPath).includes(secret)).toBe(false);
+      const failed = async () => { throw new Error("unexpected fetch"); };
+      await expect(probeCompiler({...ai, baseUrl:"https://example.test/v1"}, {fetch:failed})).rejects.toThrow("저장된 인증");
+      await expect(probeCompiler({...ai, baseUrl:"http://example.test"}, {fetch:failed})).rejects.toThrow("HTTPS");
+      await expect(secured.updateSourceSettings({ ...migrated.sourceSettings[0]!, source:"github", account:"test", token:ai.apiKey })).rejects.toThrow("저장된 인증");
+      const shared = await saveUsage(secured, {token:ai.apiKey, autoSync:true}, {fetch});
+      const usage = shared.sourceSettings.find(s => s.source === "usage")!;
+      expect(usage.token).toBe(ai.apiKey);
+      await secured.initStore(store);
+      expect(await connections.get("usage")!.collect(usage, {fetch})).toHaveLength(2);
+      await expect(secured.updateCompilerSettings({...ai, apiKey:ai.apiKey.slice(0,-8)+"AAAAAAAA"})).rejects.toThrow("저장된 인증");
+      const scope = "https://api.example.test/v1";
+      const rawKey = "new-standalone-test-credential";
+      await expect(client.setCredential({scope, credential: rawKey})).rejects.toThrow();
+      await expect(secured.setCredential({scope: "http://api.example.test", credential: rawKey})).rejects.toThrow("HTTPS");
+      const saved = await secured.setCredential({scope: `${scope}/`, credential: rawKey});
+      expect(JSON.stringify(saved)).not.toContain(rawKey);
+      const credential = (await secured.initStore(store)).credentials[scope]!;
+      expect(isProtected(credential)).toBe(true);
+      const active = await secured.updateCompilerSettings({...ai, baseUrl:scope, apiKey:credential});
+      await probeCompiler(active.settings, {fetch: async (url, init) => {
+        expect(url).toBe(`${scope}/models`);
+        expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${rawKey}`);
+        return Response.json({ data: [] });
+      }});
+      await expect(secured.setCredential({scope, credential:""})).rejects.toThrow("먼저 해제");
+      await secured.updateCompilerSettings(ai);
+      expect((await secured.setCredential({scope, credential:""})).credentials).toEqual({});
+      const locked = secureClient(client, { ...vault, seal: async () => { throw new Error("locked"); } }, connections);
+      await expect(locked.updateCompilerSettings({...ai, apiKey:"replacement"})).rejects.toThrow("locked");
+      expect((await client.getCompilerState({})).settings.apiKey).toBe(ai.apiKey);
+    } finally { await client.initStore({ dbPath }); }
+  });
+
+  test('issuer-only discovery and registration lead to PKCE login and a sealed grant after consent',async()=>{
+    const store={dbPath:join(tempDir,'browser.sqlite')};
+    const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    const secured=secureClient(client,webVault(async()=>key),connections);
+    try {
+      const before=await secured.initStore(store);
+      const issuer='https://login.example.org';
+      const proposal=parsePlan({name:'Visits',baseUrl:'https://data.example.org',path:'/visits',field:'count',auth:'oauth',oauth:{issuer,scope:'reports.read offline_access'}});
+      let challenge='',exchanges=0,registrations=0,verifier='';
+      const fetch=async(url:string,init?:RequestInit)=>{
+        expect(init?.credentials).toBe('omit');expect(init?.redirect).toBe('error');
+        if(url===issuer+'/.well-known/oauth-authorization-server')return Response.json({issuer,authorization_endpoint:issuer+'/authorize',token_endpoint:'https://tokens.example.net/token',registration_endpoint:issuer+'/register',response_types_supported:['code'],code_challenge_methods_supported:['S256'],token_endpoint_auth_methods_supported:['none']});
+        if(url===issuer+'/register'){
+          registrations++;
+          expect(init?.method).toBe('POST');
+          return Response.json({client_id:'client-id',token_endpoint_auth_method:'none',redirect_uris:[mobileRedirect]},{status:201});
+        }
+        if(init?.method==='POST'){
+          exchanges++;
+          expect(url).toBe('https://tokens.example.net/token');
+          const form=new URLSearchParams(String(init.body));
+          expect(form.get('code')).toBe('fixture+code=');
+          expect(form.get('redirect_uri')).toBe(mobileRedirect);
+          expect(form.get('client_id')).toBe('client-id');
+          expect(form.get('grant_type')).toBe('authorization_code');
+          expect(form.has('client_secret')).toBe(false);
+          verifier=form.get('code_verifier')!;
+          expect(createHash('sha256').update(verifier).digest('base64url')).toBe(challenge);
+          return Response.json({access_token:'browser-access',token_type:'Bearer',refresh_token:'browser-refresh',expires_in:3600});
+        }
+        expect(url).toBe('https://data.example.org/visits');
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer browser-access');
+        return Response.json({count:31});
+      };
+      const plan=await discoverOAuth(proposal,{fetch,redirectUri:mobileRedirect});
+      expect(registrations).toBe(0);
+      const clientId=await resolveClientId(plan,{fetch,redirectUri:mobileRedirect,confirmedTargets:oauthTargets(plan)});
+      expect(registrations).toBe(1);
+      const grant=await authorizeBrowser(plan,clientId,{redirectUri:mobileRedirect,prepare:webProof,open:async address=>{
+        const url=new URL(address);
+        expect(url.origin+url.pathname).toBe('https://login.example.org/authorize');
+        expect(url.searchParams.get('response_type')).toBe('code');
+        expect(url.searchParams.get('client_id')).toBe('client-id');
+        expect(url.searchParams.get('scope')).toBe('reports.read offline_access');
+        expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+        expect(url.searchParams.has('code_verifier')).toBe(false);
+        expect(url.searchParams.get('redirect_uri')).toBe(mobileRedirect);
+        challenge=url.searchParams.get('code_challenge')!;
+        return mobileRedirect+'?state='+url.searchParams.get('state')+'&code=fixture%2Bcode%3D';
+      }},{fetch,confirmedTargets:oauthTargets(plan)});
+      const result=await executePlan(plan,packInputs(plan,[grant]),{fetch});
+      const input={...result,planJson:JSON.stringify(plan),recipeJson:JSON.stringify({title:'Visits',chart:'stat',days:7,aggregation:'latest'})};
+      await secured.apiWidget({...input,apply:false});
+      expect(await secured.getSnapshot({})).toEqual(before);
+      const item=await secured.apiWidget({...input,apply:true});
+      const reopened=await secured.initStore(store);
+      const updated=await refreshApi(secured,reopened,item.artifact.queries[0]!.metricKey,{fetch});
+      expect(updated.pinned[0]?.hydratedQueries.q1.currentValue).toBe(31);
+      expect(exchanges).toBe(1);
+      for(const secret of [verifier,'fixture+code=','browser-access','browser-refresh','client-id'])expect(JSON.stringify(updated)).not.toContain(secret);
+    } finally {await client.initStore({dbPath});}
+  });
+
+  test.each([false,true])("device OAuth and an independent API combine paged readings across restarts (separate hosts: %s)", async (separate) => {
+    const store={dbPath:join(tempDir,`combined-${separate}.sqlite`)};
+    const device=separate?'https://codes.example.net':'https://reports.example.org';
+    const token=separate?'https://tokens.example.com':'https://reports.example.org';
+    const login=separate?'https://login.example.net':'https://reports.example.org';
+    const origins=separate?{deviceOrigin:device,tokenOrigin:token,verificationOrigin:login}:{};
+    const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+    const secured=secureClient(client,webVault(async()=>key),connections);
+    try {
+      const before=await secured.initStore(store);
+      const plan=parsePlan({name:'Share',unit:'%',baseUrl:'https://reports.example.org/v1',path:'/items',auth:'oauth',oauth:{...origins,devicePath:'/device',tokenPath:'/token',scope:'reports.read'},field:'rows.*',reduce:'sum',scale:100,pagination:{param:'cursor',next:'next',maxPages:2},combine:[{op:'divide',source:{name:'Total',baseUrl:'https://limits.example.org',path:'/total',auth:'x-api-key',field:'total'}}]});
+      const waits:number[]=[];
+      let polls=0,rotations=0;
+      const fetch=async(url:string,init?:RequestInit)=>{
+        const headers=new Headers(init?.headers);
+        expect(init?.redirect).toBe('error');
+        if(init?.method==='POST'){
+          expect(headers.has('authorization')).toBe(false);
+          expect(init.body).toContain('client_id=public-id');
+          if(url===device+'/device'){
+            expect(init.body).toBe('client_id=public-id&scope=reports.read');
+            return Response.json({device_code:'device-code',user_code:'ONE-TEST',verification_uri:login+'/login',expires_in:600});
+          }
+          expect(url).toBe(token+'/token');
+          if(String(init.body).includes('grant_type=refresh_token')){
+            expect(init.body).toContain('refresh_token=refresh-old');rotations++;
+            return Response.json({access_token:'access-new',token_type:'bearer',refresh_token:'refresh-new',expires_in:3600});
+          }
+          expect(init.body).toContain('device_code=device-code');
+          if(++polls<3)return Response.json({error:polls===1?'authorization_pending':'slow_down'},{status:400});
+          return Response.json({access_token:'access-old',token_type:'Bearer',refresh_token:'refresh-old',expires_in:1});
+        }
+        if(url==='https://limits.example.org/total'){
+          expect(headers.get('x-api-key')).toBe('limits-key');expect(headers.has('authorization')).toBe(false);
+          return Response.json({total:20});
+        }
+        expect(url.startsWith('https://reports.example.org/v1/items')).toBe(true);
+        expect(headers.get('authorization')).toBe('Bearer access-new');expect(headers.has('x-api-key')).toBe(false);
+        if(url.endsWith('/items'))return Response.json({rows:[2,3],next:'x&other=1'});
+        expect(url).toBe('https://reports.example.org/v1/items?cursor=x%26other%3D1');
+        return Response.json({rows:[5],next:null});
+      };
+      const grant=await authorizeDevice(plan,'public-id',challenge=>expect(challenge).toEqual({code:'ONE-TEST',url:login+'/login'}),{fetch,confirmedTargets:separate?oauthTargets(plan):undefined,wait:async ms=>{waits.push(ms);}});
+      expect(waits).toEqual([5000,5000,10000]);
+      const second=await sealForPreview('https://limits.example.org','limits-key');
+      if(separate){
+        let requests=0;
+        for(const changed of [{...plan,path:'/other'},{...plan,oauth:{...plan.oauth!,tokenOrigin:'https://changed.example.org'}},{...plan,baseUrl:'https://other.example.org'}]){
+          await expect(executePlan(changed,packInputs(plan,[grant,second]),{fetch:async()=>{requests++;return Response.error();}})).rejects.toThrow();
+        }
+        expect(requests).toBe(0);
+      }
+      const result=await executePlan(plan,packInputs(plan,[grant,second]),{fetch});
+      expect(result.value).toBe(50);
+      const input={...result,recipeJson:JSON.stringify({title:'Share',chart:'stat',days:7,aggregation:'latest'}),planJson:JSON.stringify(plan)};
+      await secured.apiWidget({...input,apply:false});
+      expect(await secured.getSnapshot({})).toEqual(before);
+      await expect(secured.apiWidget({...input,apply:true,credential:JSON.stringify(['access-old',second])})).rejects.toThrow();
+      const item=await secured.apiWidget({...input,apply:true});
+      const metric=item.artifact.queries[0]!.metricKey;
+      const reopened=await secured.initStore(store);
+      expect(reopened.apiConnections[metric].sealedInputs).toBe(result.credential);
+      for(const secret of ['device-code','access-new','refresh-new','limits-key'])expect(JSON.stringify(reopened)).not.toContain(secret);
+      const expiring=packInputs(plan,[grant,second]);
+      const pending=await secured.apiReading({metricKey:metric,lastSync:reopened.apiConnections[metric].lastSync,value:0,disconnect:false,previousInputs:result.credential,sealedInputs:expiring});
+      await expect(refreshApi(secured,pending,metric,{fetch:async(url,init)=>url.includes('limits.')?Response.error():fetch(url,init)})).rejects.toThrow();
+      const recovered=await secured.initStore(store);
+      expect(recovered.apiConnections[metric].sealedInputs).not.toBe(expiring);
+      expect(recovered.apiConnections[metric].lastSync).toBe(reopened.apiConnections[metric].lastSync);
+      expect(recovered.pinned[0]?.hydratedQueries.q1.currentValue).toBe(50);
+      const updated=await refreshApi(secured,pending,metric,{fetch});
+      expect(rotations).toBe(2);
+      expect(updated.pinned[0]?.hydratedQueries.q1.currentValue).toBe(50);
+      await expect(refreshApi(secured,updated,metric,{fetch:async(url,init)=>url.includes('limits.')?Response.error():fetch(url,init)})).rejects.toThrow();
+      expect((await secured.getSnapshot({})).apiConnections).toEqual(updated.apiConnections);
+      const disconnected=await secured.apiReading({metricKey:metric,lastSync:updated.apiConnections[metric].lastSync,disconnect:true,value:0});
+      expect(disconnected.apiConnections).toEqual({});
+      expect(disconnected.credentials).toEqual({});
+    } finally {await client.initStore({dbPath});}
+  });
+
+  test("API proposal previews roll back and approved plans refresh without a provider module", async () => {
+    const store = {dbPath:join(tempDir,"dynamic.sqlite")};
+    const key = await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+    const secured=secureClient(client,webVault(async()=>key),connections);
+    try {
+      const before=await secured.initStore(store);
+      const plan=parsePlan({name:"Daily orders",baseUrl:"https://orders.example.org/v2",path:"/orders?range=today",field:"data.*.cents",reduce:"sum",scale:0.01,unit:"USD",auth:"x-api-key",intervalMinutes:120});
+      const secret="only-for-a-mock-service";
+      const credential=await sealForPreview(plan.baseUrl,secret);
+      let calls=0;
+      const fetch=async (url:string, init?:RequestInit)=>{
+        expect(url).toBe("https://orders.example.org/v2/orders?range=today");
+        expect(init?.redirect).toBe("error");
+        expect(new Headers(init?.headers).get("x-api-key")).toBe(secret);
+        calls++;
+        return Response.json({data:[{cents:100*calls},{cents:25}]});
+      };
+      const value=await queryApi(plan,credential,{fetch});
+      const recipeJson=JSON.stringify({title:"Orders",days:7,aggregation:"latest",chart:"stat"});
+      const input={planJson:JSON.stringify(plan),value,recipeJson,credential,apply:false};
+      const preview=await secured.apiWidget(input);
+      expect(preview.hydratedQueries.q1.currentValue).toBe(1.25);
+      expect(await secured.getSnapshot({})).toEqual(before);
+      await expect(secured.apiWidget({...input,apply:true,recipeJson:"{}"})).rejects.toThrow();
+      expect(await secured.getSnapshot({})).toEqual(before);
+      const saved=await secured.apiWidget({...input,apply:true});
+      const metricKey=saved.artifact.queries[0]!.metricKey;
+      const reopened=await secured.initStore(store);
+      expect(reopened.apiConnections[metricKey].planJson).toBe(input.planJson);
+      expect(JSON.stringify(reopened)).not.toContain(secret);
+      expect(JSON.stringify(await secured.getCompilerPayload({}))).not.toContain(plan.baseUrl);
+      expect(JSON.stringify(homeCard(reopened.osWidgets[0]!))).not.toContain(credential);
+      const published:string[]=[];
+      const home={selected:async()=>[saved.artifact.id],select:async()=>"",publish:async (_:string,card:string)=>{published.push(card);}};
+      await refreshHomeWidget(secured,home,{fetch});
+      expect(calls).toBe(1);
+      await refreshHomeWidget(secured,home,{fetch,now:new Date(Date.now()+3*3600000)});
+      expect(calls).toBe(2);
+      expect(JSON.parse(published.at(-1)!).value).toBe(2.25);
+      const beforeUnpin=await secured.getSnapshot({});
+      let selected=true;
+      const unpinned={...home,selected:async()=>selected?[saved.artifact.id]:[]};
+      await refreshHomeWidget(secured,unpinned,{fetch:async(url,init)=>{selected=false;return fetch(url,init);},now:new Date(Date.now()+3*3600000)});
+      expect((await secured.getSnapshot({})).apiConnections).toEqual(beforeUnpin.apiConnections);
+      await expect(refreshApi(secured,reopened,metricKey,{fetch})).rejects.toThrow("변경");
+      await expect(secured.setCredential({scope:plan.baseUrl,credential:""})).rejects.toThrow("먼저 해제");
+      const updated=await secured.getSnapshot({});
+      const removed=await secured.apiReading({metricKey,lastSync:updated.apiConnections[metricKey].lastSync,value:0,disconnect:true});
+      expect(removed.apiConnections).toEqual({});
+      await expect(refreshApi(secured,updated,metricKey,{fetch})).rejects.toThrow("변경");
+      await secured.setCredential({scope:plan.baseUrl,credential:""});
+    } finally { await client.initStore({dbPath}); }
+  });
+
+  test("unavailable vault allows safe startup, retries migration and supports removing an HTTP key",async()=>{
+    const store={dbPath:join(tempDir,"locked.sqlite")};
+    try {
+      await client.initStore(store);
+      const input={mode:"local",baseUrl:"http://localhost:9999",apiKey:"legacy-fixture",model:"old",autoGrow:true};
+      await client.updateCompilerSettings(input);
+      const key=await crypto.subtle.generateKey({name:"AES-GCM",length:256},false,["encrypt","decrypt"]);
+      const vault=webVault(async()=>key);
+      const locked=secureClient(client,{...vault,seal:async()=>{throw new Error("locked");}},connections);
+      expect((await locked.initStore(store)).dbPath).toBe(store.dbPath);
+      expect((await locked.getCompilerState({})).settings.apiKey).toBe(unavailable);
+      const secured=secureClient(client,vault,connections);
+      await Promise.all([secured.initStore(store),secured.initStore(store)]);
+      const state=await secured.getCompilerState({});
+      expect(state.ready).toBe(false);
+      expect(state.settings.apiKey).not.toBe(unavailable);
+      expect((await secured.updateCompilerSettings({...state.settings, model:"changed"})).settings.model).toBe("changed");
+      expect((await secured.updateCompilerSettings({...state.settings,apiKey:""})).ready).toBe(true);
+    } finally {await client.initStore({dbPath});}
+  });
+
+  test("inbox reads survive restart without marking later proposals read", async () => {
+    const store = { dbPath: join(tempDir, "read.sqlite") };
+    try {
+      await client.initStore(store);
+      const first = await client.connectSource({ source: "github", seedDays: 7 });
+      expect(first.unreadFeedKeys.length).toBeGreaterThan(0);
+      const next = await client.connectSource({ source: "usage", seedDays: 7 });
+      const later = next.unreadFeedKeys.filter(key => !first.unreadFeedKeys.includes(key));
+      expect(later.length).toBeGreaterThan(0);
+      const read = await client.markFeedRead({ keys: first.unreadFeedKeys });
+      expect(read.unreadFeedKeys).toEqual(later);
+      expect((await client.initStore(store)).unreadFeedKeys).toEqual(later);
+      await client.markFeedRead({ keys: later });
+      expect((await client.initStore(store)).unreadFeedKeys).toEqual([]);
+    } finally { await client.initStore({ dbPath }); }
   });
 
   test("stores the chart signal mode with the device data", async () => {

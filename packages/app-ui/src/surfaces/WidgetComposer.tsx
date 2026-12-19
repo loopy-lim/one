@@ -11,10 +11,23 @@ import {
   Textarea,
   toast,
 } from "@unikit-bridge/ui";
-import { Text, View } from "@unikit-bridge/ui/primitives";
-import { requestChatCompletion } from "@one/core-client/compiler";
+import { ChevronDownIcon, ChevronUpIcon, Text, View } from "@unikit-bridge/ui/primitives";
+import { ApiPermission, type ApiDraft } from "./ApiPermission";
+import type { ApiProposal } from "@one/core-client/api";
+import {
+  MANAGED_AI_BASE_URL,
+  MANAGED_AI_MODEL,
+  requestChatCompletion,
+} from "@one/core-client/compiler";
 import type { HydratedArtifact, MetricCatalogItem } from "@one/core-client/contract";
-import { designOf } from "@one/core-client/design";
+import {
+  designOf,
+  detectThemeId,
+  themedDesign,
+  WIDGET_THEMES,
+  type WidgetThemeId,
+} from "@one/core-client/design";
+import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
 import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import { CompilerSettingsCard } from "./CompilerSettings";
 import type { CompilerController } from "../useCompiler";
@@ -22,6 +35,11 @@ import type { Engine } from "../useEngine";
 import { chatPrompt, localReply, parseReply, recipeOf, type Turn } from "./widgetChat";
 
 const EXAMPLE_BY_METRIC: Record<string, string> = {
+  "daily.water.liters": "물 마시기 2L 목표 링",
+  "daily.reading.minutes": "매일 독서 30분 링",
+  "daily.focus.minutes": "최근 7일 집중 시간",
+  "daily.coffee.cups": "오늘 커피 요약 카드",
+  "daily.habit.done": "30일 습관 달력",
   "usage.api.cost.daily": "API 비용 한눈에 보기",
   "usage.ai.quota.remaining": "AI 한도 링으로 보기",
   "github.commits.daily": "최근 7일 커밋 요약",
@@ -38,7 +56,10 @@ function isLightHex(hex: string | undefined): boolean {
   return (r * 299 + g * 587 + b * 114) / 1000 > 140;
 }
 
-function buildSuggestions(sources: MetricCatalogItem[], item: HydratedArtifact | undefined): string[] {
+function buildSuggestions(
+  sources: MetricCatalogItem[],
+  item: HydratedArtifact | undefined,
+): string[] {
   if (!item) {
     return sources
       .filter((s) => s.connected)
@@ -71,12 +92,16 @@ function buildSuggestions(sources: MetricCatalogItem[], item: HydratedArtifact |
 }
 
 export function WidgetComposer({
+  active,
   engine,
   compiler,
   go,
   sharePrompt,
+  openVerification,
   parentId,
 }: {
+  active: boolean;
+  openVerification?: (url:string)=>Promise<unknown>;
   sharePrompt?: (message: string) => Promise<unknown>;
   engine: Engine;
   compiler: CompilerController;
@@ -85,7 +110,12 @@ export function WidgetComposer({
 }) {
   const { snapshot, client } = engine;
   const [turns, setTurns] = useState<Turn[]>([]);
-  const [draft, setDraft] = useState<{ item: HydratedArtifact; recipeJson: string }>();
+  const [draft, setDraft] = useState<{
+    item: HydratedArtifact;
+    recipeJson: string;
+    api?: ApiDraft;
+  }>();
+  const [proposal, setProposal] = useState<ApiProposal>();
   const [request, setRequest] = useState("");
   const [external, setExternal] = useState(false);
   const [history, setHistory] = useState(false);
@@ -138,14 +168,22 @@ export function WidgetComposer({
               ]),
             );
       let answer = result.question ?? "";
-      if (result.recipeJson) {
+      if ("proposal" in result && result.proposal) {
+        if (parentId) throw new Error("새 연결은 새 위젯 대화에서 만들어 주세요.");
+        setProposal(result.proposal);
+        setDraft(undefined);
+        answer = "연결할 주소와 권한을 확인해 주세요. 아직 요청하지 않았습니다.";
+      } else if (result.recipeJson) {
         const recipeJson = result.recipeJson;
-        const preview = await client.widgetChat({
-          recipeJson,
-          parentId: parentId ?? null,
-          apply: false,
-        });
-        setDraft({ item: preview, recipeJson });
+        const api = draft?.api ? { ...draft.api, recipeJson } : undefined;
+        const preview = api
+          ? await client.apiWidget({ ...api, apply: false })
+          : await client.widgetChat({
+              recipeJson,
+              parentId: parentId ?? null,
+              apply: false,
+            });
+        setDraft({ item: preview, recipeJson, api });
         answer = `${preview.artifact.title} · 최근 ${preview.artifact.queries[0]!.rangeDays}일 기준으로 미리보기를 만들었어요.`;
       }
       setHistory(false);
@@ -172,11 +210,13 @@ export function WidgetComposer({
     if (!draft) return;
     void engine.run(
       async () => {
-        const saved = await client.widgetChat({
-          recipeJson: draft.recipeJson,
-          parentId: parentId ?? null,
-          apply: true,
-        });
+        const saved = draft.api
+          ? await client.apiWidget({ ...draft.api, apply: true })
+          : await client.widgetChat({
+              recipeJson: draft.recipeJson,
+              parentId: parentId ?? null,
+              apply: true,
+            });
         return { saved, next: await client.getSnapshot({}) };
       },
       ({ saved, next }) => {
@@ -191,7 +231,60 @@ export function WidgetComposer({
     );
   }
 
+  function finishProposal(answer: string) {
+    setProposal(undefined);
+    setTurns((prev) => prev.map((turn, i) => (i === prev.length - 1 ? { ...turn, answer } : turn)));
+  }
+
+  async function applyThemePreset(themeId: WidgetThemeId | "plain") {
+    const currentRecipe = item ? recipeOf(item) : undefined;
+    if (busy || !currentRecipe || !["stat", "ring"].includes(currentRecipe.chart)) return;
+    setPending("스타일 적용 중…");
+    setError("");
+    try {
+      const nextRecipe = {
+        ...currentRecipe,
+        canvas:
+          themeId === "plain"
+            ? undefined
+            : themedDesign(themeId, currentRecipe.chart === "ring"),
+        layout: themeId === "plain" ? currentRecipe.layout : undefined,
+      };
+      const recipeJson = JSON.stringify(nextRecipe);
+      const api = draft?.api ? { ...draft.api, recipeJson } : undefined;
+      const preview = api
+        ? await client.apiWidget({ ...api, apply: false })
+        : await client.widgetChat({
+            recipeJson,
+            parentId: parentId ?? null,
+            apply: false,
+          });
+      setDraft({ item: preview, recipeJson, api });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPending("");
+    }
+  }
+
+  async function enableBetaAi() {
+    if (busy) return;
+    try {
+      await compiler.save({
+        mode: "managed",
+        baseUrl: MANAGED_AI_BASE_URL,
+        apiKey: "",
+        model: MANAGED_AI_MODEL,
+        autoGrow: false,
+      });
+      toast.success("One 무료 베타 AI를 연결했습니다.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   function resetComposer() {
+    setProposal(undefined);
     setDraft(undefined);
     setTurns([]);
     setRequest("");
@@ -235,30 +328,52 @@ export function WidgetComposer({
             {external
               ? "외부 AI 직접 연결"
               : settings
-                ? `${settings.mode === "byok" ? "클라우드 AI" : "개인 서버 AI"} · ${settings.model}`
+                ? `${
+                    settings.mode === "managed"
+                      ? "One 베타 AI"
+                      : settings.mode === "byok"
+                        ? "클라우드 AI"
+                        : "개인 서버 AI"
+                  } · ${settings.model}`
                 : "기기 프리셋 · 외부 전송 없음"}
           </Badge>
           {!settings && !external && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onPress={() => setConfigure(!configure)}
-            >
-              {configure ? "AI 설정 접기" : "AI 연결하기 ›"}
-            </Button>
+            <>
+              <Button size="sm" variant="secondary" disabled={busy} onPress={() => void enableBetaAi()}>
+                무료 베타 AI 켜기
+              </Button>
+              <Button variant="ghost" size="sm" onPress={() => setConfigure(!configure)}>
+                {configure ? "AI 설정 접기" : "직접 연결"}
+                {configure ? (
+                  <ChevronUpIcon className="size-4 text-foreground" />
+                ) : (
+                  <ChevronDownIcon className="size-4 text-foreground" />
+                )}
+              </Button>
+            </>
           )}
         </View>
       </View>
 
-      {!connected ? (
-        <Empty className="border border-solid border-border bg-card">
-          <EmptyTitle>연결된 데이터가 아직 없어요</EmptyTitle>
-          <EmptyDescription>
-            GitHub, API 사용량, 건강 기록 중 하나를 연결하면 대화로 나만의 위젯을 만들 수 있어요.
-            샘플 데이터로 바로 체험할 수도 있습니다.
-          </EmptyDescription>
-          <Button onPress={() => go("lab")}>데이터 연결하러 가기</Button>
-        </Empty>
+      {proposal ? (
+        active &&
+        snapshot && (
+          <ApiPermission
+            engine={engine}
+            snapshot={snapshot}
+            ai={settings}
+            proposal={proposal}
+            openVerification={openVerification}
+            external={external}
+            onPreview={(item, api) => {
+              setDraft({ item, recipeJson: api.recipeJson, api });
+              finishProposal(
+                "조회한 숫자로 미리보기를 만들었습니다. 보드에 추가하기 전에는 저장되지 않습니다.",
+              );
+            }}
+            cancel={() => finishProposal("연결하지 않았습니다.")}
+          />
+        )
       ) : (
         <>
           {!turns.length && !item && (
@@ -267,9 +382,11 @@ export function WidgetComposer({
                 어떤 정보를 어떻게 보고 싶으신가요?
               </Text>
               <Text className="text-xs text-muted-foreground">
-                {settings
-                  ? "원하는 분위기나 구성을 자유롭게 말하면 연결된 AI가 디자인을 만듭니다."
-                  : "AI 없이도 아래 예시를 눌러 기기에서 바로 위젯 미리보기를 만들 수 있어요."}
+                {settings || external
+                  ? "필요한 데이터가 없으면 AI가 연결을 제안합니다. 인증은 별도 보안 입력창에서 진행하세요."
+                  : connected
+                    ? "기기 예시로 시작하거나 AI를 연결해 새 API를 요청하세요."
+                    : "AI를 연결하거나 외부 AI를 선택하면 데이터 연결부터 대화로 시작할 수 있어요."}
               </Text>
             </View>
           )}
@@ -298,10 +415,44 @@ export function WidgetComposer({
                   </CardContent>
                 </Card>
               )}
+              {(() => {
+                const currentRecipe = recipeOf(item);
+                const activeTheme = detectThemeId(designOf(item));
+                if (!currentRecipe || !["stat", "ring"].includes(currentRecipe.chart)) return null;
+                return (
+                  <View className="gap-1.5">
+                    <Text className="px-1 text-xs text-muted-foreground">위젯 스타일 테마</Text>
+                    <View className="flex-row flex-wrap gap-1.5">
+                      {WIDGET_THEMES.map((theme) => (
+                        <Button
+                          key={theme.id}
+                          size="sm"
+                          variant={activeTheme === theme.id ? "default" : "outline"}
+                          disabled={busy}
+                          onPress={() => void applyThemePreset(theme.id)}
+                        >
+                          <ChartSurface width={10} height={10}>
+                            <ChartCircle cx={5} cy={5} r={4.5} fill={theme.accent} />
+                          </ChartSurface>
+                          {theme.label}
+                        </Button>
+                      ))}
+                      <Button
+                        size="sm"
+                        variant={!isCanvas ? "default" : "ghost"}
+                        disabled={busy}
+                        onPress={() => void applyThemePreset("plain")}
+                      >
+                        기본 카드
+                      </Button>
+                    </View>
+                  </View>
+                );
+              })()}
               {draft && (
                 <View className="flex-row flex-wrap gap-2">
                   <Button size="sm" disabled={busy} onPress={apply}>
-                    {parent ? "수정 적용" : "보드에 추가"}
+                    {draft.api ? "연결 저장 후 보드에 추가" : parent ? "수정 적용" : "보드에 추가"}
                   </Button>
                   <Button
                     size="sm"
@@ -371,9 +522,7 @@ export function WidgetComposer({
           {suggestions.length > 0 && (
             <View className="gap-1.5">
               <Text className="px-1 text-xs text-muted-foreground">
-                {!settings && !external
-                  ? "한 번 눌러 바로 미리보기"
-                  : "눌러서 요청 채우기"}
+                {!settings && !external ? "한 번 눌러 바로 미리보기" : "눌러서 요청 채우기"}
               </Text>
               <View className="flex-row flex-wrap gap-2">
                 {suggestions.map((label) => (
@@ -392,6 +541,9 @@ export function WidgetComposer({
           )}
 
           <View className="gap-3 rounded-2xl border border-border bg-card p-4">
+            <Text className="text-xs text-muted-foreground">
+              대화에 키나 비밀번호를 입력하지 마세요. 인증이 필요하면 보안 입력창이 열립니다.
+            </Text>
             <Textarea
               className="h-20"
               accessibilityLabel="위젯 대화"
@@ -458,7 +610,9 @@ export function WidgetComposer({
         </>
       )}
 
-      {configure && !external && <CompilerSettingsCard compiler={compiler} />}
+      {active && configure && !external && (
+        <CompilerSettingsCard compiler={compiler} snapshot={snapshot} />
+      )}
     </View>
   );
 }

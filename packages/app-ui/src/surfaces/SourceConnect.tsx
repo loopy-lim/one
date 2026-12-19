@@ -11,6 +11,8 @@ import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { useChartPalette } from "../primitives/palette";
 import { describeConnection, describeSyncedSource } from "../sourceText";
+import { GITHUB_SCOPE } from "@one/core-client/security";
+import { CredentialField } from "./Security";
 import type { SourceSyncController } from "../useSourceSync";
 
 const plainInput = { autoCapitalize: "none", autoCorrect: false } as Record<string, unknown>;
@@ -271,17 +273,9 @@ export function SourceRow({
               {loginNote && <Text className="text-xs text-foreground">{loginNote}</Text>}
             </View>
           )}
-          <Field>
-            <FieldLabel>토큰 (선택)</FieldLabel>
-            <Input
-              {...plainInput}
-              accessibilityLabel="GitHub 토큰"
-              secureTextEntry
-              value={draft.token}
-              onChangeText={(token) => setDraft((previous) => ({ ...previous, token }))}
-              placeholder="비공개 저장소 접근 또는 요청 한도 확장"
-            />
-          </Field>
+          <CredentialField optional available={snapshot.credentials[GITHUB_SCOPE]} label="GitHub 토큰 (선택)" value={draft.token} saved={settings?.token}
+            onChange={(token) => setDraft((previous) => ({ ...previous, token }))}
+            placeholder="비공개 저장소 접근 또는 요청 한도 확장" />
           <View className="flex-row items-center justify-between gap-3">
             <Text className="text-sm font-medium text-foreground">GitHub 자동 동기화</Text>
             <Switch

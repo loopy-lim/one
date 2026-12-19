@@ -19,7 +19,7 @@ import {
   Separator,
   Skeleton,
 } from "@unikit-bridge/ui";
-import { ArrowRightIcon, Pressable, Text, View } from "@unikit-bridge/ui/primitives";
+import { ArrowLeftIcon, ArrowRightIcon, Pressable, Text, View } from "@unikit-bridge/ui/primitives";
 import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import { primitiveLabel } from "../renderer/layout";
 import type { Engine } from "../useEngine";
@@ -127,7 +127,8 @@ export function VersionHistory({
         {isDesktop && (
           <View className="hidden flex-row md:flex">
             <Button size="sm" variant="ghost" onPress={onBack}>
-              ‹ 보드로 돌아가기
+              <ArrowLeftIcon className="size-4 text-foreground" />
+              보드로 돌아가기
             </Button>
           </View>
         )}

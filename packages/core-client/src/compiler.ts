@@ -9,6 +9,8 @@ import type {
   RecordCompilerRunInput,
 } from "./contract";
 
+import { apiScope, bearer } from "./security";
+
 export type CompilerFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export interface CompilerDeps {
@@ -18,6 +20,8 @@ export interface CompilerDeps {
 }
 
 export const COMPILER_TIMEOUT_MS = 120_000;
+export const MANAGED_AI_BASE_URL = "https://api.one.ll3.kr/v1";
+export const MANAGED_AI_MODEL = "one-beta";
 const MAX_ATTEMPTS = 2;
 const JSON_MODE_REJECTED = new Set([400, 422]);
 const HYDRATED_FIELDS = [
@@ -159,10 +163,9 @@ export function widgetPrompt(sources: MetricCatalogItem[], request: string): str
   const metrics = sources.filter((m) => m.connected).map(({ key, displayName, unit, defaultAggregation }) =>
     ({ key, displayName, unit, defaultAggregation }),
   );
-  if (!metrics.length) throw new Error("먼저 데이터 소스를 연결하세요.");
   return [
-    "One 위젯을 만들어 주세요. 아래 예시와 같은 JSON 객체 하나만 답하세요. 다른 필드는 넣지 마세요.",
-    JSON.stringify({ title: "최근 일주일", metric: metrics[0]!.key, aggregation: metrics[0]!.defaultAggregation, days: 7, chart: "stat" }),
+    "One 위젯을 만들어 주세요. 대화 지침에 따라 질문, API 연결 제안, 또는 위젯 레시피 중 JSON 객체 하나만 답하세요. 위젯 레시피 예시:",
+    JSON.stringify({ title: "최근 일주일", metric: metrics[0]?.key ?? "$api", aggregation: metrics[0]?.defaultAggregation ?? "latest", days: 7, chart: "stat" }),
     "title은 1~40자, metric은 연결된 key, aggregation은 sum/avg/latest/max/min, days는 1~365 정수입니다.",
     "chart는 stat(요약), calendar(활동 달력), ring(목표), trend(추세), scatter(상관관계) 중 하나입니다.",
     "ring에만 goal(양의 정수)을 추가하세요. trend와 scatter는 14일 이상, scatter에만 compare(다른 지표 key)를 추가하세요.",
@@ -202,7 +205,8 @@ export async function requestChatCompletion(
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   const endpoint = compilerEndpoint(settings.baseUrl);
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`;
+  if (settings.mode === "managed") headers["x-one-client"] = "one-beta";
+  if (settings.apiKey) headers.authorization = await bearer(apiScope(settings.baseUrl), settings.apiKey);
   const body = (jsonMode: boolean) =>
     JSON.stringify({
       model: settings.model,
@@ -222,6 +226,7 @@ export async function requestChatCompletion(
       response = await fetchImpl(endpoint, {
         method: "POST",
         headers,
+        redirect: "error",
         body: body(true),
         signal: controller.signal,
       });
@@ -229,6 +234,7 @@ export async function requestChatCompletion(
         response = await fetchImpl(endpoint, {
           method: "POST",
           headers,
+          redirect: "error",
           body: body(false),
           signal: controller.signal,
         });
@@ -242,8 +248,13 @@ export async function requestChatCompletion(
         `모델 서버에 연결하지 못했습니다: ${describeUnreachable(error)} · ${UNREACHABLE_HINT}`,
       );
     }
-    if (!response.ok)
-      throw new Error(`모델 서버 오류 HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+    if (!response.ok) {
+      if (response.status === 429 && settings.mode === "managed")
+        throw new Error(
+          "오늘의 무료 베타 AI 한도에 도달했습니다. 내일 다시 시도하거나 설정에서 개인 API 키를 연결해 주세요.",
+        );
+      throw new Error(`모델 서버 오류 HTTP ${response.status}`);
+    }
     const payload = (await response.json()) as ChatCompletionResponse;
     const content = payload.choices?.[0]?.message?.content;
     if (content == null)
@@ -262,7 +273,8 @@ export async function probeCompiler(
 ): Promise<string> {
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   const headers: Record<string, string> = {};
-  if (settings.apiKey) headers.authorization = `Bearer ${settings.apiKey}`;
+  if (settings.mode === "managed") headers["x-one-client"] = "one-beta";
+  if (settings.apiKey) headers.authorization = await bearer(apiScope(settings.baseUrl), settings.apiKey);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 15_000);
   try {
@@ -270,6 +282,7 @@ export async function probeCompiler(
     try {
       response = await fetchImpl(compilerModelsEndpoint(settings.baseUrl), {
         method: "GET",
+        redirect: "error",
         headers,
         signal: controller.signal,
       });
@@ -280,7 +293,7 @@ export async function probeCompiler(
       );
     }
     if (!response.ok)
-      throw new Error(`HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`);
+      throw new Error(`HTTP ${response.status}`);
     let count: number | undefined;
     try {
       count = ((await response.json()) as ModelsResponse).data?.length;

@@ -166,5 +166,14 @@ describe("minimal monochrome signal palette", () => {
       expect(monoDarkSteps[i]!.l).toBeGreaterThan(monoDarkSteps[i - 1]!.l);
       expect(cobaltDarkSteps[i]!.l).toBeGreaterThan(cobaltDarkSteps[i - 1]!.l);
     }
+
+    for (const mode of ["emerald", "coral", "violet", "amber"] as const) {
+      const light = resolveChartPalette("light", mode);
+      const dark = resolveChartPalette("dark", mode);
+      expect(light.heatmapLevels).toHaveLength(5);
+      expect(dark.heatmapLevels).toHaveLength(5);
+      expect(new Set(light.heatmapLevels.map((step) => parseHsl(step).h)).size).toBe(1);
+      expect(new Set(dark.heatmapLevels.map((step) => parseHsl(step).h)).size).toBe(1);
+    }
   });
 });

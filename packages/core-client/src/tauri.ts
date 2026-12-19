@@ -1,3 +1,6 @@
+import { connections } from "./connections";
+import { secureClient } from "./security";
+import { webVault } from "./webVault";
 import * as tauriGenerated from "../generated/tauri";
 import { bindRustraClient } from "./adapter";
 import type { OneEngineClient } from "./contract";
@@ -7,7 +10,7 @@ export function isTauriRuntime(): boolean {
 }
 
 export function createTauriOneClient(): OneEngineClient {
-  return bindRustraClient(tauriGenerated);
+  return secureClient(bindRustraClient(tauriGenerated), webVault(), connections);
 }
 
 function createHttpBridgeClient(baseUrl: string): OneEngineClient {
@@ -40,6 +43,8 @@ function createHttpBridgeClient(baseUrl: string): OneEngineClient {
     applyUserPolicy: (input) => invoke("applyUserPolicy", input),
     removeUserPolicy: (input) => invoke("removeUserPolicy", input),
     getCompilerPayload: (input) => invoke("getCompilerPayload", input),
+    apiReading: (input) => invoke("apiReading", input),
+    apiWidget: (input) => invoke("apiWidget", input),
     widgetChat: (input) => invoke("widgetChat", input),
     submitCompiledArtifact: (input) => invoke("submitCompiledArtifact", input),
     getCompilerState: (input) => invoke("getCompilerState", input),
@@ -47,6 +52,9 @@ function createHttpBridgeClient(baseUrl: string): OneEngineClient {
     recordCompilerRun: (input) => invoke("recordCompilerRun", input),
     updateSourceSettings: (input) => invoke("updateSourceSettings", input),
     recordSourceSync: (input) => invoke("recordSourceSync", input),
+    setCredential: (input) => invoke("setCredential", input),
+    protectCredential: (input) => invoke("protectCredential", input),
+    markFeedRead: (input) => invoke("markFeedRead", input),
     setSignalMode: (input) => invoke("setSignalMode", input),
   };
 }
@@ -55,5 +63,5 @@ export function createDesktopOneClient(httpBridgeBaseUrl = "/api/one"): OneEngin
   if (isTauriRuntime()) {
     return createTauriOneClient();
   }
-  return createHttpBridgeClient(httpBridgeBaseUrl);
+  return secureClient(createHttpBridgeClient(httpBridgeBaseUrl), webVault(), connections);
 }

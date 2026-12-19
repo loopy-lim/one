@@ -15,7 +15,7 @@ import {
   ToggleGroupItem,
   toast,
 } from "@unikit-bridge/ui";
-import { Text, View } from "@unikit-bridge/ui/primitives";
+import { ChevronDownIcon, ChevronUpIcon, Text, View } from "@unikit-bridge/ui/primitives";
 import {
   addressPlaceholder,
   compilerDraftOf,
@@ -25,11 +25,15 @@ import {
   type CompilerDraft,
   COMPILER_MODES,
 } from "../compilerText";
+import { CredentialField } from "./Security";
+import { MANAGED_AI_BASE_URL, MANAGED_AI_MODEL } from "@one/core-client/compiler";
+import type { AppSnapshot } from "@one/core-client/contract";
+import { apiScope, OPENROUTER } from "@one/core-client/security";
 import type { CompilerController } from "../useCompiler";
 
 const providers = [
   { name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4.1-mini" },
-  { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", model: "openai/gpt-4.1-mini" },
+  { name: "OpenRouter", baseUrl: OPENROUTER, model: "openai/gpt-4.1-mini" },
 ];
 
 const plainInput = { autoCapitalize: "none", autoCorrect: false } as Record<string, unknown>;
@@ -38,14 +42,22 @@ function textOf(cause: unknown) {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-export function CompilerSettingsCard({ compiler }: { compiler: CompilerController }) {
+export function CompilerSettingsCard({
+  compiler,
+  snapshot,
+}: {
+  compiler: CompilerController;
+  snapshot?: AppSnapshot;
+}) {
   const { state, running } = compiler;
   const [draft, setDraft] = useState<CompilerDraft>();
   const [message, setMessage] = useState<string>();
   const [probing, setProbing] = useState(false);
   const [advanced, setAdvanced] = useState(false);
+  const [customManagedUrl, setCustomManagedUrl] = useState(false);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const provider = draft?.mode === "byok" && providers.find((p) => p.baseUrl === draft.baseUrl);
+  const isManaged = draft?.mode === "managed";
   const savedKey = state ? `saved:${state.settings.updatedAt}` : undefined;
 
   useEffect(() => {
@@ -89,6 +101,7 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
         model: draft.model,
         autoGrow: draft.autoGrow,
       });
+      setDraft(compilerDraftOf(next.settings));
       toast.success(
         "AI 연결 설정을 저장했습니다.",
         next.ready ? undefined : { description: next.issues.join(" · ") },
@@ -140,7 +153,13 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
           <CardTitle className="text-base">AI 연결</CardTitle>
           <Badge variant={state?.ready ? "secondary" : "outline"}>
             {state?.ready
-              ? `${state.settings.mode === "byok" ? "클라우드" : "개인 서버"} · 연결됨`
+              ? `${
+                  state.settings.mode === "managed"
+                    ? "One 베타 AI"
+                    : state.settings.mode === "byok"
+                      ? "클라우드"
+                      : "개인 서버"
+                } · 연결됨`
               : "미연결 · 기기 프리셋"}
           </Badge>
         </View>
@@ -163,10 +182,19 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
               onValueChange={(mode) => {
                 if (!mode || mode === draft.mode) return;
                 setMessage(undefined);
+                setCustomManagedUrl(false);
                 setDraft(
                   mode === saved?.mode
                     ? saved
-                    : { mode, baseUrl: "", apiKey: "", model: "", autoGrow: false },
+                    : mode === "managed"
+                      ? {
+                          mode,
+                          baseUrl: MANAGED_AI_BASE_URL,
+                          apiKey: "",
+                          model: MANAGED_AI_MODEL,
+                          autoGrow: false,
+                        }
+                      : { mode, baseUrl: "", apiKey: "", model: "", autoGrow: false },
                 );
               }}
               accessibilityLabel="AI 연결 방식"
@@ -216,7 +244,28 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
             <Text className="text-xs text-muted-foreground">
               {provider ? `${provider.name} (${provider.baseUrl})` : modeHint(draft.mode)}
             </Text>
-            {!provider && (
+            {isManaged && (
+              <View className="gap-2 rounded-xl border border-border bg-muted p-3.5">
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text className="text-sm font-medium text-foreground">
+                    One 무료 공개 베타 AI
+                  </Text>
+                  <Badge variant="secondary">키 불필요</Badge>
+                </View>
+                <Text className="text-xs text-muted-foreground">
+                  일일 무료 한도 내에서 대화로 위젯을 만들고 꾸밀 수 있습니다.
+                </Text>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="self-start"
+                  onPress={() => setCustomManagedUrl(!customManagedUrl)}
+                >
+                  {customManagedUrl ? "기본 베타 서버 사용" : "베타 서버 주소 직접 지정"}
+                </Button>
+              </View>
+            )}
+            {(!provider && (!isManaged || customManagedUrl)) && (
               <Field>
                 <FieldLabel>서버 주소</FieldLabel>
                 <Input
@@ -230,31 +279,43 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
                 />
               </Field>
             )}
-            <Field>
-              <FieldLabel>모델 이름</FieldLabel>
-              <Input
-                {...plainInput}
-                nativeID="compiler-model"
-                accessibilityLabel="모델 이름"
-                value={draft.model}
-                onChangeText={(model) => set("model", model)}
-                placeholder={draft.mode === "byok" ? "예: gpt-4.1-mini" : "예: qwen2.5-7b-instruct"}
-              />
-            </Field>
-            <Field>
-              <FieldLabel>{draft.mode === "byok" ? "API 키" : "API 키 (선택)"}</FieldLabel>
-              <Input
-                {...plainInput}
-                nativeID="compiler-key"
-                accessibilityLabel="API 키"
+            {(!isManaged || customManagedUrl) && (
+              <Field>
+                <FieldLabel>모델 이름</FieldLabel>
+                <Input
+                  {...plainInput}
+                  nativeID="compiler-model"
+                  accessibilityLabel="모델 이름"
+                  value={draft.model}
+                  onChangeText={(model) => set("model", model)}
+                  placeholder={
+                    draft.mode === "byok"
+                      ? "예: gpt-4.1-mini"
+                      : draft.mode === "managed"
+                        ? "예: one-beta"
+                        : "예: qwen2.5-7b-instruct"
+                  }
+                />
+              </Field>
+            )}
+            {!isManaged && (
+              <CredentialField
+                optional={draft.mode !== "byok"}
+                label={draft.mode === "byok" ? "API 키" : "API 키 (선택)"}
                 value={draft.apiKey}
-                onChangeText={(apiKey) => set("apiKey", apiKey)}
-                secureTextEntry
+                available={
+                  snapshot?.credentials[apiScope(draft.baseUrl)] ??
+                  (apiScope(draft.baseUrl) === OPENROUTER
+                    ? snapshot?.sourceSettings.find((s) => s.source === "usage")?.token
+                    : undefined)
+                }
+                saved={saved?.baseUrl === draft.baseUrl ? saved?.apiKey : undefined}
+                onChange={(value) => set("apiKey", value)}
                 placeholder={
                   draft.mode === "byok" ? "발급받은 API 키" : "인증이 없는 로컬 서버는 비워두세요"
                 }
               />
-            </Field>
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -263,7 +324,12 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
             >
               {advanced
                 ? "자동 제안 설정 접기"
-                : `위젯 자동 제안 · ${draft.autoGrow ? "켜짐" : "꺼짐"} ›`}
+                : `위젯 자동 제안 · ${draft.autoGrow ? "켜짐" : "꺼짐"}`}
+              {advanced ? (
+                <ChevronUpIcon className="size-4 text-foreground" />
+              ) : (
+                <ChevronDownIcon className="size-4 text-foreground" />
+              )}
             </Button>
             {advanced && (
               <View className="gap-3 rounded-xl border border-border bg-muted p-3.5">
@@ -375,7 +441,7 @@ export function CompilerSettingsCard({ compiler }: { compiler: CompilerControlle
                 </Text>
               )))}
         <Text className="text-xs text-muted-foreground">
-          서버 주소와 API 키는 이 기기의 앱 저장소에만 보관됩니다.
+          API 키는 암호화해 저장하며 지정한 HTTPS 서버에만 보냅니다. HTTP 서버는 키 없이 연결하세요.
         </Text>
       </CardContent>
     </Card>

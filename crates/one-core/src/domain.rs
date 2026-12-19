@@ -6,6 +6,11 @@ pub const SLEEP: &str = "health.sleep.duration";
 pub const STEPS: &str = "health.steps.daily";
 pub const API_COST: &str = "usage.api.cost.daily";
 pub const QUOTA_LEFT: &str = "usage.ai.quota.remaining";
+pub const WATER: &str = "daily.water.liters";
+pub const READING: &str = "daily.reading.minutes";
+pub const FOCUS: &str = "daily.focus.minutes";
+pub const COFFEE: &str = "daily.coffee.cups";
+pub const HABIT: &str = "daily.habit.done";
 
 pub(crate) const DAILY_ALERT_LIMIT: u32 = 3;
 pub(crate) const WEEKLY_PROPOSAL_LIMIT: u32 = 3;
@@ -16,12 +21,21 @@ pub(crate) const CROSS_DOMAIN_MIN_DAYS: u32 = 14;
 pub(crate) const CROSS_DOMAIN_MIN_ABS_R: f64 = 0.45;
 pub(crate) const MATURITY_MIN_DAYS: u32 = 7;
 pub(crate) const STEPS_GOAL: f64 = 8000.0;
+pub(crate) const WATER_GOAL: f64 = 2.0;
+pub(crate) const READING_GOAL: f64 = 30.0;
 pub(crate) const NEW_GROUP_WINDOW_DAYS: i64 = 3;
 
-pub(crate) const COMPILER_MODES: [&str; 2] = ["local", "byok"];
+pub(crate) const COMPILER_MODES: [&str; 3] = ["managed", "local", "byok"];
 pub(crate) const COMPILER_RUN_TRIGGERS: [&str; 2] = ["auto", "manual"];
 pub(crate) const COMPILER_RUN_OUTCOMES: [&str; 3] = ["accepted", "rejected", "failed"];
-pub(crate) const SIGNAL_MODES: [&str; 2] = ["cobalt", "monochrome"];
+pub(crate) const SIGNAL_MODES: [&str; 6] = [
+    "cobalt",
+    "emerald",
+    "coral",
+    "violet",
+    "amber",
+    "monochrome",
+];
 pub(crate) const DEFAULT_SIGNAL_MODE: &str = "cobalt";
 
 pub(crate) const AUTO_ADD_APPEND_SERIES: &str = "append_series";
@@ -218,6 +232,7 @@ pub(crate) enum Source {
     HealthConnect,
     HealthKit,
     Usage,
+    Daily,
 }
 
 impl Source {
@@ -227,6 +242,7 @@ impl Source {
             "health_connect" => Some(Self::HealthConnect),
             "healthkit" => Some(Self::HealthKit),
             "usage" => Some(Self::Usage),
+            "daily" => Some(Self::Daily),
             _ => None,
         }
     }
@@ -237,6 +253,7 @@ impl Source {
             Self::HealthConnect => "health_connect",
             Self::HealthKit => "healthkit",
             Self::Usage => "usage",
+            Self::Daily => "daily",
         }
     }
 
@@ -246,6 +263,7 @@ impl Source {
             Self::HealthConnect => "Health Connect",
             Self::HealthKit => "HealthKit",
             Self::Usage => "API 사용량",
+            Self::Daily => "일상 기록",
         }
     }
 
@@ -254,6 +272,7 @@ impl Source {
             Self::Github => &[COMMITS, PRS],
             Self::HealthConnect | Self::HealthKit => &[SLEEP, STEPS],
             Self::Usage => &[API_COST, QUOTA_LEFT],
+            Self::Daily => &[WATER, READING, FOCUS, COFFEE, HABIT],
         }
     }
 }
@@ -270,7 +289,62 @@ struct SeedMetric {
     recommended_primitives: &'static [&'static str],
 }
 
-const SEED_METRICS: [SeedMetric; 6] = [
+const SEED_METRICS: [SeedMetric; 11] = [
+    SeedMetric {
+        key: WATER,
+        domain: "daily",
+        source: "daily",
+        display_name: "물 마시기",
+        kind: "counter",
+        unit: "L",
+        default_aggregation: "sum",
+        dimensions: &[],
+        recommended_primitives: &["ProgressRing", "MetricStatCard", "ActivityHeatmap"],
+    },
+    SeedMetric {
+        key: READING,
+        domain: "daily",
+        source: "daily",
+        display_name: "독서",
+        kind: "duration",
+        unit: "분",
+        default_aggregation: "sum",
+        dimensions: &[],
+        recommended_primitives: &["ProgressRing", "ActivityHeatmap", "MetricStatCard"],
+    },
+    SeedMetric {
+        key: FOCUS,
+        domain: "daily",
+        source: "daily",
+        display_name: "집중 시간",
+        kind: "duration",
+        unit: "분",
+        default_aggregation: "sum",
+        dimensions: &[],
+        recommended_primitives: &["MetricStatCard", "ProgressRing", "TrendAgainstBaseline"],
+    },
+    SeedMetric {
+        key: COFFEE,
+        domain: "daily",
+        source: "daily",
+        display_name: "커피",
+        kind: "counter",
+        unit: "잔",
+        default_aggregation: "sum",
+        dimensions: &[],
+        recommended_primitives: &["MetricStatCard", "ActivityHeatmap"],
+    },
+    SeedMetric {
+        key: HABIT,
+        domain: "daily",
+        source: "daily",
+        display_name: "오늘의 습관",
+        kind: "counter",
+        unit: "회",
+        default_aggregation: "sum",
+        dimensions: &[],
+        recommended_primitives: &["ActivityHeatmap", "ProgressRing", "MetricStatCard"],
+    },
     SeedMetric {
         key: API_COST,
         domain: "finance",

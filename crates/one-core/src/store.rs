@@ -162,7 +162,7 @@ impl Store {
             }
         }
         let conn = Connection::open(path).map_err(sql)?;
-        conn.execute_batch("PRAGMA journal_mode = WAL;")
+        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON;")
             .map_err(sql)?;
         conn.execute_batch("DROP INDEX IF EXISTS metric_samples_source_record_id;")
             .map_err(sql)?;
@@ -252,7 +252,7 @@ impl Store {
     }
 
     pub(crate) fn insert_samples(&mut self, rows: &[SampleRow]) -> Result<()> {
-        let transaction = self.conn.unchecked_transaction().map_err(sql)?;
+        let transaction = self.conn.savepoint().map_err(sql)?;
         for row in rows {
             let dimensions = encode(&row.dimensions)?;
             let day = row.day.to_string();
@@ -415,7 +415,7 @@ impl Store {
         &mut self,
         items: &[(&GrowthArtifact, TriggerKind)],
     ) -> Result<()> {
-        let transaction = self.conn.unchecked_transaction().map_err(sql)?;
+        let transaction = self.conn.savepoint().map_err(sql)?;
         for (artifact, trigger_kind) in items {
             transaction
                 .execute(
@@ -669,6 +669,127 @@ impl Store {
             .and_then(|day| NaiveDate::parse_from_str(&day, "%Y-%m-%d").ok()))
     }
 
+    pub(crate) fn begin_api(&self) -> Result<()> {
+        self.conn
+            .execute_batch("SAVEPOINT api_request")
+            .map_err(sql)
+    }
+
+    pub(crate) fn finish_api(&self, commit: bool) -> Result<()> {
+        if commit && self.conn.execute_batch("RELEASE api_request").is_ok() {
+            return Ok(());
+        }
+        self.conn
+            .execute_batch("ROLLBACK TO api_request; RELEASE api_request")
+            .map_err(sql)?;
+        if commit {
+            return Err(crate::engine::invalid("연결을 저장하지 못했습니다"));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn api_connections(&self) -> Result<BTreeMap<String, crate::types::ApiConnection>> {
+        self.ui_setting("api_connections")?
+            .as_deref()
+            .map(decode)
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    pub(crate) fn register_api(
+        &self,
+        key: &str,
+        name: &str,
+        unit: &str,
+        today: &str,
+    ) -> Result<()> {
+        self.conn.execute("INSERT OR IGNORE INTO metric_catalog (key,domain,source,display_name,kind,unit,default_aggregation,dimensions,recommended_primitives) VALUES (?1,'custom','api',?2,'gauge',?3,'latest','[]','[\"MetricStatCard\",\"TrendAgainstBaseline\"]')", params![key,name,unit]).map_err(sql)?;
+        self.set_connected(&[key], "api", today)
+    }
+
+    pub(crate) fn credentials(&self) -> Result<BTreeMap<String, String>> {
+        self.ui_setting("credentials")?
+            .as_deref()
+            .map(decode)
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    pub(crate) fn set_credential(&self, input: &crate::types::SetCredentialInput) -> Result<()> {
+        let scope = &input.scope;
+        let value = &input.credential;
+        if !scope.starts_with("https://")
+            || scope.len() <= 8
+            || scope.len() > 512
+            || scope.contains(['@', '?', '#', '\\'])
+            || scope.chars().any(char::is_whitespace)
+            || (!value.is_empty()
+                && (!value.starts_with("one:sealed:v1:")
+                    || value.len() < 52
+                    || value.len() > 16384))
+        {
+            return Err(crate::engine::invalid(
+                "HTTPS 주소와 암호화한 인증이 필요합니다",
+            ));
+        }
+        let transaction = self.conn.unchecked_transaction().map_err(sql)?;
+        let mut saved = self.credentials()?;
+        if let Some(old) = saved.get(scope) {
+            let used: bool = transaction.query_row("SELECT EXISTS(SELECT 1 FROM compiler_settings WHERE api_key=?1 UNION ALL SELECT 1 FROM source_settings WHERE token=?1)", [old], |row| row.get(0)).map_err(sql)?;
+            if used
+                || self.api_connections()?.values().any(|entry| {
+                    entry.credential_scope == *scope
+                        || serde_json::from_str::<Vec<String>>(&entry.sealed_inputs)
+                            .is_ok_and(|keys| keys.contains(old))
+                })
+            {
+                return Err(crate::engine::invalid(
+                    "이 키를 사용하는 연결을 먼저 해제하세요",
+                ));
+            }
+        }
+        if value.is_empty() {
+            saved.remove(scope);
+        } else {
+            saved.insert(scope.clone(), value.clone());
+        }
+        self.save_ui_setting("credentials", &encode(&saved)?)?;
+        transaction.commit().map_err(sql)
+    }
+
+    pub(crate) fn protect_credential(
+        &self,
+        input: &crate::types::ProtectCredentialInput,
+    ) -> Result<()> {
+        let prefix = "one:sealed:v1:";
+        if input.previous.is_empty()
+            || input.previous.starts_with(prefix)
+            || !input.protected.starts_with(prefix)
+        {
+            return Err(crate::engine::invalid("잘못된 인증 이전 요청입니다"));
+        }
+        let changed = if input.connection == "compiler" {
+            self.conn.execute(
+                "UPDATE compiler_settings SET api_key=?1 WHERE id=1 AND api_key=?2",
+                params![input.protected, input.previous],
+            )
+        } else {
+            self.conn.execute(
+                "UPDATE source_settings SET token=?1 WHERE source=?2 AND token=?3",
+                params![input.protected, input.connection, input.previous],
+            )
+        }
+        .map_err(sql)?;
+        if changed != 1 {
+            return Err(crate::engine::invalid(
+                "인증 설정이 변경되었습니다. 다시 시도하세요",
+            ));
+        }
+        self.conn
+            .execute_batch("PRAGMA wal_checkpoint(TRUNCATE);")
+            .map_err(sql)
+    }
+
     pub(crate) fn compiler_settings(&self) -> Result<Option<CompilerSettings>> {
         self.conn
             .query_row(
@@ -795,6 +916,18 @@ impl Store {
             )
             .map_err(sql)?;
         Ok(count)
+    }
+
+    pub(crate) fn read_feed_keys(&self) -> Result<Vec<String>> {
+        self.ui_setting("read_feed_keys")?
+            .as_deref()
+            .map(decode)
+            .transpose()
+            .map(Option::unwrap_or_default)
+    }
+
+    pub(crate) fn save_read_feed_keys(&self, keys: &[String]) -> Result<()> {
+        self.save_ui_setting("read_feed_keys", &encode(&keys)?)
     }
 
     pub(crate) fn ui_setting(&self, key: &str) -> Result<Option<String>> {
@@ -1008,7 +1141,7 @@ mod tests {
         }
         let reopened = Store::open(path)?;
         let catalog = reopened.catalog()?;
-        assert_eq!(catalog.len(), 6);
+        assert_eq!(catalog.len(), 11);
         let commits = catalog.iter().find(|item| item.key == COMMITS).unwrap();
         assert_eq!(commits.sample_count, 1);
         assert_eq!(commits.sample_days, 1);

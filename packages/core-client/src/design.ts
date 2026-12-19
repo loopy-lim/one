@@ -97,6 +97,151 @@ export function drawDesign(design: Design, q: HydratedQueryResult) {
   };
 }
 
+export type WidgetThemeId =
+  | "paper"
+  | "forest"
+  | "midnight"
+  | "sunset"
+  | "violet"
+  | "amber"
+  | "mono";
+
+export interface WidgetThemePreset {
+  id: WidgetThemeId;
+  label: string;
+  light: boolean;
+  background: string;
+  panel: string;
+  ink: string;
+  accent: string;
+  muted: string;
+  pill: string;
+  bar: string;
+  divider: string;
+}
+
+export const WIDGET_THEMES: readonly WidgetThemePreset[] = [
+  {
+    id: "paper",
+    label: "페이퍼",
+    light: true,
+    background: "#F5F4EF",
+    panel: "#FFFFFF",
+    ink: "#141416",
+    accent: "#2050B8",
+    muted: "#5C5C65",
+    pill: "#E5ECF9",
+    bar: "#95B0E4",
+    divider: "#E6E5E0",
+  },
+  {
+    id: "forest",
+    label: "포레스트",
+    light: false,
+    background: "#101B19",
+    panel: "#172724",
+    ink: "#F3F7F4",
+    accent: "#7CE3A8",
+    muted: "#92AAA2",
+    pill: "#1E3831",
+    bar: "#407363",
+    divider: "#243A35",
+  },
+  {
+    id: "midnight",
+    label: "미드나잇",
+    light: false,
+    background: "#0E1320",
+    panel: "#161E31",
+    ink: "#F4F7FC",
+    accent: "#60A5FA",
+    muted: "#94A3B8",
+    pill: "#1E2D4A",
+    bar: "#3B659E",
+    divider: "#23304A",
+  },
+  {
+    id: "sunset",
+    label: "선셋",
+    light: true,
+    background: "#FAF3EE",
+    panel: "#FFFFFF",
+    ink: "#1F1714",
+    accent: "#D9532F",
+    muted: "#705C53",
+    pill: "#F8E1D9",
+    bar: "#E7A18C",
+    divider: "#EFE2DA",
+  },
+  {
+    id: "violet",
+    label: "바이올렛",
+    light: false,
+    background: "#161224",
+    panel: "#201A34",
+    ink: "#F6F4FC",
+    accent: "#A78BFA",
+    muted: "#A49BBF",
+    pill: "#2D244B",
+    bar: "#6D55AD",
+    divider: "#2E2646",
+  },
+  {
+    id: "amber",
+    label: "앰버",
+    light: false,
+    background: "#1B1611",
+    panel: "#261F18",
+    ink: "#FAF6F0",
+    accent: "#F59E0B",
+    muted: "#B5A594",
+    pill: "#392C19",
+    bar: "#9A6F26",
+    divider: "#342A20",
+  },
+  {
+    id: "mono",
+    label: "모노",
+    light: true,
+    background: "#F4F4F5",
+    panel: "#FFFFFF",
+    ink: "#18181B",
+    accent: "#18181B",
+    muted: "#71717A",
+    pill: "#E4E4E7",
+    bar: "#A1A1AA",
+    divider: "#E4E4E7",
+  },
+] as const;
+
+export function themedDesign(themeId: WidgetThemeId, ring: boolean): Design {
+  const theme = WIDGET_THEMES.find((item) => item.id === themeId) ?? WIDGET_THEMES[0]!;
+  return {
+    background: theme.background,
+    layers: [
+      { kind: "rect", x: 22, y: 26, w: 7, h: 7, radius: 4, color: theme.accent },
+      { kind: "date", x: 36, y: 20, w: 122, h: 18, color: theme.muted },
+      { kind: "value", x: 20, y: 48, w: 142, h: 68, color: theme.ink, bold: true },
+      { kind: "unit", x: 22, y: 118, w: 124, h: 20, color: theme.muted },
+      { kind: "rect", x: 20, y: 150, w: 88, h: 28, radius: 14, color: theme.pill },
+      { kind: "delta", x: 30, y: 155, w: 68, h: 18, color: theme.accent, bold: true },
+      { kind: "rect", x: 172, y: 16, w: 172, h: 168, radius: 18, color: theme.panel },
+      ...(ring
+        ? [{ kind: "ring" as const, x: 186, y: 28, w: 144, h: 144, color: theme.accent }]
+        : [
+            { kind: "line" as const, x: 186, y: 34, w: 144, h: 74, color: theme.accent },
+            { kind: "rect" as const, x: 186, y: 119, w: 144, h: 1, color: theme.divider },
+            { kind: "bars" as const, x: 186, y: 129, w: 144, h: 39, color: theme.bar },
+          ]),
+    ],
+  };
+}
+
+export function detectThemeId(design: Design | undefined): WidgetThemeId | undefined {
+  if (!design) return undefined;
+  return WIDGET_THEMES.find((theme) => theme.background.toLowerCase() === design.background.toLowerCase())?.id;
+}
+
 export function signatureDesign(ring: boolean, light = false): Design {
   const ink = light ? "#13221F" : "#F3F7F4";
   const accent = light ? "#0A7C66" : "#7CE3A8";

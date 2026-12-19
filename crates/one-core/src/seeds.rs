@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use chrono::{Duration, NaiveDate};
 
-use crate::domain::{API_COST, COMMITS, PRS, QUOTA_LEFT, SLEEP, STEPS, Source};
+use crate::domain::{
+    API_COST, COFFEE, COMMITS, FOCUS, HABIT, PRS, QUOTA_LEFT, READING, SLEEP, STEPS, Source, WATER,
+};
 use crate::hash::noise;
 use crate::types::NormalizedMetricSample;
 
@@ -18,6 +20,32 @@ pub(crate) fn seed_samples(
     let mut samples = Vec::new();
     for index in 0..seed_days {
         let day = today - Duration::days(i64::from(seed_days - 1 - index));
+        if source == Source::Daily {
+            let offset = (seed_days - 1 - index) as usize % 7;
+            let water = [1.5, 2.0, 1.4, 2.2, 1.8, 2.1, 1.6][offset];
+            let reading = [24.0, 45.0, 28.0, 40.0, 18.0, 35.0, 20.0][offset];
+            let focus = [65.0, 90.0, 80.0, 110.0, 60.0, 95.0, 75.0][offset];
+            let coffee = [1.0, 2.0, 1.0, 2.0, 3.0, 1.0, 2.0][offset];
+            let habit = [1.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0][offset];
+            for (key, value) in [
+                (WATER, water),
+                (READING, reading),
+                (FOCUS, focus),
+                (COFFEE, coffee),
+                (HABIT, habit),
+            ] {
+                let id = format!("seed:{key}:{day}");
+                samples.push(NormalizedMetricSample {
+                    id: id.clone(),
+                    metric_key: key.into(),
+                    timestamp: day.to_string(),
+                    value,
+                    dimensions: BTreeMap::new(),
+                    source_record_id: Some(id),
+                });
+            }
+            continue;
+        }
         if source == Source::Usage {
             let offset = (seed_days - 1 - index) as usize % 7;
             let spend = [3.42, 2.15, 4.08, 1.62, 2.74, 1.45, 0.96][offset];

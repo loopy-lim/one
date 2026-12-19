@@ -1,0 +1,128 @@
+package kr.ll3.one
+
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import com.facebook.react.bridge.ReadableMap
+import com.facebook.react.bridge.Promise
+import okhttp3.Dns
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.InetAddress
+import java.net.UnknownHostException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.bridge.ReactContextBaseJavaModule
+import com.facebook.react.bridge.ReactMethod
+import java.security.KeyStore
+import java.security.SecureRandom
+import java.security.MessageDigest
+import com.facebook.react.bridge.Arguments
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+
+class OneSecurity(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
+  override fun getName() = "OneSecurity"
+
+  private companion object {
+    val workers = Executors.newFixedThreadPool(3)
+    val http = OkHttpClient.Builder()
+      .followRedirects(false).followSslRedirects(false)
+      .retryOnConnectionFailure(false).callTimeout(15, TimeUnit.SECONDS)
+      .dns(object : Dns {
+        override fun lookup(hostname: String): List<InetAddress> {
+          val addresses = Dns.SYSTEM.lookup(hostname)
+          if (addresses.any { ip ->
+            ip.isAnyLocalAddress || ip.isLoopbackAddress || ip.isLinkLocalAddress || ip.isSiteLocalAddress || ip.isMulticastAddress ||
+              (ip.address.size == 16 && (ip.address[0].toInt() and 0xfe) == 0xfc) ||
+              (ip.address.size == 4 && ip.address[0].toInt() == 100 && (ip.address[1].toInt() and 0xc0) == 64)
+          }) throw UnknownHostException()
+          return addresses
+        }
+      }).build()
+    const val alias = "kr.ll3.one.credentials.v1"
+
+    @Synchronized fun key(create: Boolean): SecretKey {
+      val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+      (store.getKey(alias, null) as? SecretKey)?.let { return it }
+      check(create)
+      val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
+      generator.init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+        .setKeySize(256)
+        .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+        .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+        .build())
+      return generator.generateKey()
+    }
+  }
+
+  @ReactMethod fun pkce(promise: Promise) {
+    try {
+      val rng = SecureRandom()
+      fun encode(bytes: ByteArray) = Base64.encodeToString(bytes, Base64.NO_PADDING or Base64.NO_WRAP or Base64.URL_SAFE)
+      fun random() = encode(ByteArray(32).also { rng.nextBytes(it) })
+      val verifier = random()
+      promise.resolve(Arguments.createMap().apply {
+        putString("state", random())
+        putString("verifier", verifier)
+        putString("challenge", encode(MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray())))
+      })
+    } catch (_: Exception) { promise.reject("oauth", "로그인을 준비할 수 없습니다.") }
+  }
+
+  private val publicClients by lazy {
+    reactApplicationContext.getSharedPreferences("one.oauth.clients", android.content.Context.MODE_PRIVATE)
+  }
+
+  @ReactMethod fun getClientId(key: String, promise: Promise) {
+    promise.resolve(publicClients.getString(key, null))
+  }
+
+  @ReactMethod fun putClientId(key: String, value: String, promise: Promise) {
+    publicClients.edit().putString(key, value).apply()
+    promise.resolve(null)
+  }
+
+  @ReactMethod fun getJson(url: String, headers: ReadableMap, form: String, promise: Promise) {
+    val fields = headers.toHashMap()
+    workers.execute {
+      try {
+        require(url.startsWith("https://"))
+        val builder = Request.Builder().url(url).get()
+        if (form.isNotEmpty()) builder.post(form.toRequestBody())
+        for ((key, value) in fields) builder.header(key, value as String)
+        http.newCall(builder.build()).execute().use { response ->
+          check(response.isSuccessful || (fields["content-type"] == "application/x-www-form-urlencoded" && response.code == 400))
+          val source = checkNotNull(response.body).source()
+          check(!source.request(1048577L))
+          promise.resolve(source.readUtf8())
+        }
+      } catch (_: Exception) { promise.reject("api", "API 조회에 실패했습니다.") }
+    }
+  }
+
+  @ReactMethod fun seal(scope: String, value: String, promise: Promise) {
+    try {
+      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(Cipher.ENCRYPT_MODE, key(true))
+      cipher.updateAAD(scope.toByteArray())
+      check(cipher.iv.size == 12)
+      promise.resolve(Base64.encodeToString(cipher.iv + cipher.doFinal(value.toByteArray()), Base64.NO_WRAP))
+    } catch (_: Exception) { promise.reject("vault", "이 기기에 인증을 저장할 수 없습니다.") }
+  }
+
+  @ReactMethod fun open(scope: String, sealed: String, promise: Promise) {
+    try {
+      val bytes = Base64.decode(sealed, Base64.NO_WRAP)
+      require(bytes.size > 28)
+      val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+      cipher.init(Cipher.DECRYPT_MODE, key(false), GCMParameterSpec(128, bytes, 0, 12))
+      cipher.updateAAD(scope.toByteArray())
+      promise.resolve(String(cipher.doFinal(bytes, 12, bytes.size - 12), Charsets.UTF_8))
+    } catch (_: Exception) { promise.reject("vault", "저장된 인증을 열 수 없습니다.") }
+  }
+}

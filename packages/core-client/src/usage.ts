@@ -1,4 +1,5 @@
 import type { NormalizedMetricSample, OneEngineClient, SourceSettings } from "./contract";
+import { bearer, OPENROUTER } from "./security";
 import type { GithubDeps } from "./github";
 
 export interface UsageReading {
@@ -28,8 +29,8 @@ export function usageSamples(reading: UsageReading, now = new Date()): Normalize
 
 export async function readOpenRouter(token: string, deps: GithubDeps = {}): Promise<UsageReading> {
   if (!token.trim()) throw new Error("OpenRouter API 키를 입력하세요.");
-  const response = await (deps.fetch ?? globalThis.fetch)("https://openrouter.ai/api/v1/key", {
-    headers: { Authorization: `Bearer ${token.trim()}` },
+  const response = await (deps.fetch ?? globalThis.fetch)(`${OPENROUTER}/key`, {
+    headers: { Authorization: await bearer(OPENROUTER, token.trim()) },
     redirect: "error",
     signal: deps.signal,
   });
@@ -80,14 +81,18 @@ async function storeReading(client: OneEngineClient, samples: NormalizedMetricSa
   });
 }
 
+export async function usageReading(settings: SourceSettings, deps: GithubDeps) {
+  if (settings.source !== "usage" || !settings.realData || !settings.token)
+    throw new Error("OpenRouter 연결이 필요합니다.");
+  return usageSamples(await readOpenRouter(settings.token, deps), deps.now);
+}
+
 export async function syncUsage(
   client: OneEngineClient,
   settings: SourceSettings,
   deps: GithubDeps = {},
 ) {
-  if (settings.source !== "usage" || !settings.realData || !settings.token)
-    throw new Error("OpenRouter 연결이 필요합니다.");
-  const samples = usageSamples(await readOpenRouter(settings.token, deps), deps.now);
+  const samples = await usageReading(settings, deps);
   const snapshot = await client.getSnapshot({});
   const current = snapshot.sourceSettings.find((s) => s.source === "usage");
   if (

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::domain::Primitive;
+use crate::domain::{Primitive, format_value};
 use crate::types::{A2UIChildNode, A2UINode};
 
 fn props(pairs: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -59,13 +59,14 @@ pub(crate) fn stat_card(title: &str, unit: &str) -> A2UINode {
 }
 
 pub(crate) fn progress_ring(label: &str, unit: &str, target: f64) -> A2UINode {
+    let target_text = format_value(target);
     node(
         "progress-ring",
         Primitive::ProgressRing,
         props(&[
             ("label", label),
             ("unit", unit),
-            ("targetValue", &format!("{target:.0}")),
+            ("targetValue", &target_text),
         ]),
         bindings(&[
             ("primary", "$queries.q1"),

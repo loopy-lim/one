@@ -94,6 +94,9 @@ const snapshot: AppSnapshot = {
   sourceSettings: [],
   pinned: [],
   autoFeed: [],
+  unreadFeedKeys: [],
+  credentials: {},
+  apiConnections: {},
   osWidgets: [],
   archivedCount: 0,
   policies: [],
@@ -179,6 +182,8 @@ function fakeClient(options: FakeClientOptions = {}) {
     disconnectSource: unused,
     ingestSamples: unused,
     simulateGrowthEvent: unused,
+    apiWidget: unused,
+    apiReading: unused,
     widgetChat: unused,
     confirmArtifact: unused,
     rollbackArtifact: unused,
@@ -191,6 +196,9 @@ function fakeClient(options: FakeClientOptions = {}) {
     updateCompilerSettings: unused,
     updateSourceSettings: unused,
     recordSourceSync: unused,
+    setCredential: unused,
+    protectCredential: unused,
+    markFeedRead: unused,
     setSignalMode: unused,
     getCompilerState: async () => options.state ?? state,
     getCompilerPayload: async () => options.payload ?? payload,
@@ -289,7 +297,7 @@ describe("compiler request", () => {
 
     const byok = fakeFetch([reply(trend)]);
     await requestChatCompletion(
-      { ...settings, mode: "byok", apiKey: "sk-test" },
+      { ...settings, mode: "byok", baseUrl: "https://example.test/v1", apiKey: "sk-test" },
       buildCompilerMessages(payload),
       { fetch: byok.fetch },
     );
@@ -308,7 +316,7 @@ describe("compiler request", () => {
   test("surfaces HTTP errors, timeouts and aborts", async () => {
     const broken = fakeFetch([{ status: 500, text: "server exploded" }]);
     await expect(requestChatCompletion(settings, [], { fetch: broken.fetch })).rejects.toThrow(
-      "HTTP 500: server exploded",
+      "HTTP 500",
     );
     const hanging: CompilerFetch = (_input, init) =>
       new Promise((_resolve, reject) => {
@@ -443,7 +451,7 @@ describe("connection probe", () => {
     expect(await probeCompiler(settings, { fetch: plain.fetch })).toBe("서버가 응답했습니다");
     const unauthorized = fakeFetch([{ status: 401, text: "bad key" }]);
     await expect(probeCompiler(settings, { fetch: unauthorized.fetch })).rejects.toThrow(
-      "HTTP 401: bad key",
+      "HTTP 401",
     );
   });
 });

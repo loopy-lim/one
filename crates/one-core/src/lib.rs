@@ -1,3 +1,4 @@
+mod api;
 mod compiler;
 mod compiler_settings;
 mod domain;
@@ -19,13 +20,14 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 use unikit_bridge::ffi::FfiFormat;
 use unikit_bridge::prelude::*;
 
-pub use crate::domain::{COMMITS, PRS, SLEEP, STEPS};
+pub use crate::domain::{COFFEE, COMMITS, FOCUS, HABIT, PRS, READING, SLEEP, STEPS, WATER};
 use crate::engine::Engine;
 use crate::types::{
-    AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, CompilerState,
-    ConnectSourceInput, DisconnectSourceInput, DismissArtifactInput, EmptyInput,
-    IngestSamplesInput, InitStoreInput, RecordCompilerRunInput, RecordSourceSyncInput,
-    RemoveUserPolicyInput, ReorderPinnedInput, RestoreVersionInput, SignalModeInput,
+    ApiReadingInput, ApiWidgetInput, AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput,
+    CompilerPayload, CompilerState, ConnectSourceInput, DisconnectSourceInput,
+    DismissArtifactInput, EmptyInput, IngestSamplesInput, InitStoreInput, MarkFeedReadInput,
+    ProtectCredentialInput, RecordCompilerRunInput, RecordSourceSyncInput, RemoveUserPolicyInput,
+    ReorderPinnedInput, RestoreVersionInput, SetCredentialInput, SignalModeInput,
     SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput,
     UpdateCompilerSettingsInput, UpdateSourceSettingsInput, VersionHistory, WidgetChatInput,
     WidgetChatOutput,
@@ -173,6 +175,20 @@ pub fn get_compiler_payload(_: EmptyInput) -> Result<CompilerPayload> {
 }
 
 #[command]
+pub fn api_widget(input: ApiWidgetInput) -> Result<WidgetChatOutput> {
+    with_engine(|engine| {
+        engine
+            .api_widget(input)
+            .map(|item| WidgetChatOutput { item })
+    })
+}
+
+#[command]
+pub fn api_reading(input: ApiReadingInput) -> Result<AppSnapshot> {
+    with_engine(|engine| engine.api_reading(input))
+}
+
+#[command]
 pub fn widget_chat(input: WidgetChatInput) -> Result<WidgetChatOutput> {
     with_engine(|engine| {
         engine
@@ -218,6 +234,27 @@ pub fn record_source_sync(input: RecordSourceSyncInput) -> Result<AppSnapshot> {
 }
 
 #[command]
+pub fn set_credential(input: SetCredentialInput) -> Result<AppSnapshot> {
+    with_engine(|engine| {
+        engine.store.set_credential(&input)?;
+        engine.snapshot()
+    })
+}
+
+#[command]
+pub fn protect_credential(input: ProtectCredentialInput) -> Result<AppSnapshot> {
+    with_engine(|engine| {
+        engine.store.protect_credential(&input)?;
+        engine.snapshot()
+    })
+}
+
+#[command]
+pub fn mark_feed_read(input: MarkFeedReadInput) -> Result<AppSnapshot> {
+    with_engine(|engine| engine.mark_feed_read(&input.keys))
+}
+
+#[command]
 pub fn set_signal_mode(input: SignalModeInput) -> Result<AppSnapshot> {
     with_engine(|engine| {
         engine.set_signal_mode(&input.mode)?;
@@ -246,6 +283,8 @@ pub fn one_package() -> Package {
                 remove_user_policy,
                 get_compiler_payload,
                 submit_compiled_artifact,
+                api_widget,
+                api_reading,
                 widget_chat,
                 version_history,
                 restore_version,
@@ -254,6 +293,9 @@ pub fn one_package() -> Package {
                 record_compiler_run,
                 update_source_settings,
                 record_source_sync,
+                set_credential,
+                protect_credential,
+                mark_feed_read,
                 set_signal_mode
             )
             .build();

@@ -18,7 +18,9 @@ fn json_snapshot(
     json(package, name, input)
 }
 
-const COMMANDS: [&str; 23] = [
+const COMMANDS: [&str; 28] = [
+    "apiReading",
+    "apiWidget",
     "applyUserPolicy",
     "confirmArtifact",
     "connectSource",
@@ -29,12 +31,15 @@ const COMMANDS: [&str; 23] = [
     "getSnapshot",
     "ingestSamples",
     "initStore",
+    "markFeedRead",
+    "protectCredential",
     "recordCompilerRun",
     "recordSourceSync",
     "removeUserPolicy",
     "reorderPinned",
     "restoreVersion",
     "rollbackArtifact",
+    "setCredential",
     "setSignalMode",
     "simulateGrowthEvent",
     "submitCompiledArtifact",
@@ -62,7 +67,7 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
         .unwrap();
     assert_eq!(snapshot.db_path, ":memory:");
     assert!(snapshot.auto_feed.is_empty());
-    assert_eq!(snapshot.sources.len(), 6);
+    assert_eq!(snapshot.sources.len(), 11);
     assert_eq!(snapshot.signal_mode, "cobalt");
 
     let snapshot = json_snapshot(
@@ -207,7 +212,7 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
     assert_eq!(settings.sync_days, 90);
     assert!(settings.auto_sync);
     assert!(settings.last_sync_at.is_none());
-    assert_eq!(snapshot.source_settings.len(), 4);
+    assert_eq!(snapshot.source_settings.len(), 5);
     assert!(!snapshot.source_settings[1].real_data);
     let commits = snapshot
         .sources
@@ -221,8 +226,13 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
         "connectSource",
         serde_json::json!({ "source": "github", "seedDays": 0 }),
     );
-    assert!(snapshot.sources[0].connected);
-    assert_eq!(snapshot.sources[0].sample_count, 0);
+    let commits = snapshot
+        .sources
+        .iter()
+        .find(|metric| metric.key == COMMITS)
+        .unwrap();
+    assert!(commits.connected);
+    assert_eq!(commits.sample_count, 0);
 
     let record = "github:commits:loopy-lim/one:2026-12-06";
     let snapshot = json_snapshot(
@@ -240,7 +250,12 @@ fn package_exposes_the_contract_commands_and_runs_the_growth_loop_through_json()
             "runTriggers": true,
         }),
     );
-    assert_eq!(snapshot.sources[0].sample_count, 1);
+    let commits = snapshot
+        .sources
+        .iter()
+        .find(|metric| metric.key == COMMITS)
+        .unwrap();
+    assert_eq!(commits.sample_count, 1);
 
     let snapshot = json_snapshot(
         &package,

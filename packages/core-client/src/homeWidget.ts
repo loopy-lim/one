@@ -1,8 +1,9 @@
 import type { AppSnapshot, HydratedArtifact, OneEngineClient } from "./contract";
-import { collectGithubSamples, type GithubDeps } from "./github";
+import { type GithubDeps } from "./github";
 import { changeLabel, unitLabel } from "./metricDisplay";
 import { designOf, drawDesign } from "./design";
-import { readOpenRouter, usageSamples } from "./usage";
+import { due, collectApi } from "./api";
+import { automaticConnection } from "./connections";
 
 export interface HomeWidget {
   onResume?(listener: () => void): () => void;
@@ -114,12 +115,8 @@ export async function refreshHomeWidget(
   if (snapshot.dbPath === ":memory:") snapshot = await client.initStore({ dbPath: "" });
   if (requestedId && !selectedItem(snapshot, requestedId)) return false;
   const groups = snapshot.sourceSettings.flatMap((settings) => {
-    if (
-      !settings.realData ||
-      !settings.autoSync ||
-      !(settings.source === "github" || (settings.source === "usage" && settings.token))
-    )
-      return [];
+    const connection = automaticConnection(settings);
+    if (!connection) return [];
     const remote = ids.filter((id) => {
       const item = selectedItem(snapshot, id);
       return (
@@ -128,29 +125,41 @@ export async function refreshHomeWidget(
         item.artifact.queries.some((q) => q.metricKey.startsWith(`${settings.source}.`))
       );
     });
-    return remote.length ? [{ settings, remote }] : [];
+    return remote.length ? [{ settings, remote, connection }] : [];
+  });
+  const custom = Object.entries(snapshot.apiConnections).flatMap(([key, record]) => {
+    const remote = ids.filter((id) =>
+      selectedItem(snapshot, id)?.artifact.queries.some((q) => q.metricKey === key),
+    );
+    return remote.length && (requestedId || due(record, deps.now)) ? [{ key, remote }] : [];
   });
   await publishHomeWidget(
     home,
     snapshot,
-    ids.filter((id) => !groups.some((group) => group.remote.includes(id))),
+    ids.filter((id) => ![...groups, ...custom].some((group) => group.remote.includes(id))),
   );
-  const results = await Promise.allSettled(
-    groups.map(async ({ settings, remote }) => {
-      const samples =
-        settings.source === "usage"
-          ? usageSamples(await readOpenRouter(settings.token, deps), deps.now)
-          : (
-              await collectGithubSamples(
-                {
-                  owner: settings.account,
-                  repos: settings.repos,
-                  token: settings.token || undefined,
-                  days: settings.syncDays,
-                },
-                deps,
-              )
-            ).samples;
+  const results = await Promise.allSettled([
+    ...custom.map(async ({ key, remote }) => {
+      const reading = await collectApi(client, snapshot, key, deps);
+      const active = await home.selected();
+      const latest = await client.getSnapshot({});
+      const remaining = remote.filter(
+        (id) =>
+          active.includes(id) &&
+          selectedItem(latest, id)?.artifact.queries.some((q) => q.metricKey === key),
+      );
+      if (
+        deps.signal?.aborted ||
+        !remaining.length ||
+        latest.apiConnections[key]?.lastSync !== reading.lastSync
+      )
+        return requestedId === undefined;
+      const updated = await client.apiReading(reading);
+      if (!deps.signal?.aborted) await publishHomeWidget(home, updated, remaining);
+      return true;
+    }),
+    ...groups.map(async ({ settings, remote, connection }) => {
+      const samples = await connection.collect(settings, deps);
       const active = await home.selected();
       const latest = await client.getSnapshot({});
       const remaining = remote.filter((id) => active.includes(id) && selectedItem(latest, id));
@@ -165,7 +174,7 @@ export async function refreshHomeWidget(
       if (!deps.signal?.aborted) await publishHomeWidget(home, updated, remaining);
       return true;
     }),
-  );
+  ]);
   for (const result of results) {
     if (result.status === "rejected") throw result.reason;
     if (!result.value) return false;

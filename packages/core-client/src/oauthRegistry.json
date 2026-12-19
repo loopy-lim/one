@@ -1,0 +1,10 @@
+[
+  {
+    "baseUrl": "https://api.github.com",
+    "issuer": "https://github.com",
+    "deviceEndpoint": "https://github.com/login/device/code",
+    "tokenEndpoint": "https://github.com/login/oauth/access_token",
+    "scopes": ["read:user"],
+    "clientId": "Ov23liwK080bKJ2ckIB0"
+  }
+]
