@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>개인정보 처리방침 | One</title>
+  <meta name="description" content="One 앱과 웹 사이트의 개인정보 보호 및 데이터 처리 원칙을 안내합니다.">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <style>
+    .legal {
+      max-width: 68ch;
+      margin: 28px 0 40px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+    .legal h1 {
+      margin: 0;
+      font-size: clamp(1.6rem, 4vw, 2.1rem);
+      letter-spacing: -0.03em;
+    }
+    .legal h2 {
+      margin: 8px 0 0;
+      font-size: 1.05rem;
+      font-weight: 650;
+    }
+    .legal p, .legal li {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--ink-secondary);
+    }
+    .legal ul {
+      margin: 0;
+      padding-left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .back-link {
+      font-size: 13px;
+      color: var(--ink-secondary);
+      text-decoration: none;
+    }
+    .back-link:hover {
+      color: var(--ink);
+      text-decoration: underline;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="brand-bar">
+      <a class="brand" href="./" style="text-decoration: none;">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+          <rect x="2" y="2" width="28" height="28" rx="8" fill="#141416"/>
+          <circle cx="16" cy="16" r="7.5" fill="none" stroke="#F6F6F4" stroke-width="2.4" stroke-opacity="0.24"/>
+          <path d="M16 8.5A7.5 7.5 0 1 1 9.5 19.75" fill="none" stroke="#F6F6F4" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="16" cy="8.5" r="2.2" fill="#2050b8"/>
+        </svg>
+        <span class="brand-name">One</span>
+      </a>
+      <a class="back-link" href="./">← One으로 돌아가기</a>
+    </header>
+
+    <main class="legal">
+      <h1>개인정보 처리방침</h1>
+      <p>시행일: 2026년 12월 19일</p>
+
+      <h2>1. 기기 중심 저장 원칙</h2>
+      <p>One은 사용자의 일상 기록(물 마시기, 독서, 집중 시간, 커피, 습관), GitHub 활동, API 사용량, 건강 기록을 사용자의 기기 내 로컬 SQLite 데이터베이스에 저장합니다. 별도 클라우드 계정에 원본 기록을 업로드하지 않습니다.</p>
+
+      <h2>2. 건강 데이터(Health Connect / HealthKit)</h2>
+      <ul>
+        <li>사용자가 명시적으로 권한을 승인한 경우에만 걸음 수와 수면 세션의 일별 합계를 읽습니다.</li>
+        <li>원시 건강 데이터는 보관하거나 외부 서버로 전송하지 않으며, 광고·마케팅 목적으로 사용하지 않습니다.</li>
+        <li>기기 설정에서 언제든지 읽기 권한을 철회할 수 있습니다.</li>
+      </ul>
+
+      <h2>3. AI 위젯 디자인 요청</h2>
+      <ul>
+        <li>One 무료 베타 AI(<code>api.one.ll3.kr</code>) 또는 사용자가 연결한 외부 AI 서버를 사용할 때, 위젯 구성을 위해 지표 이름·단위·집계 요약과 사용자가 입력한 디자인 요청만 전송합니다.</li>
+        <li>원본 일일 기록, API 키, OAuth 토큰은 AI 모델로 전송하지 않습니다.</li>
+        <li>무료 베타 AI의 남용 방지와 일일 한도 적용을 위해 요청 시점의 IP 기반 일일 호출 횟수만 임시로 집계하며, 최대 36시간 내 자동 만료됩니다.</li>
+      </ul>
+
+      <h2>4. 인증 키와 토큰 보관</h2>
+      <p>사용자가 입력한 API 키와 OAuth 토큰은 Android Keystore, iOS Keychain, 데스크톱 WebCrypto 키로 암호화되어 기기 내부에만 저장되며 사용자가 승인한 공식 HTTPS 호스트 외에는 전송하지 않습니다.</p>
+
+      <h2>5. 문의 및 삭제</h2>
+      <p>기기에서 앱 데이터를 삭제하거나 설정에서 연결을 해제하면 저장된 모든 로컬 기록과 인증 정보가 즉시 삭제됩니다. 개인정보 관련 문의는 <a href="mailto:privacy@ll3.kr">privacy@ll3.kr</a>로 연락해 주세요.</p>
+    </main>
+
+    <footer class="footnote">
+      <p>© 2026 One (ll3.kr)</p>
+    </footer>
+  </div>
+</body>
+</html>
