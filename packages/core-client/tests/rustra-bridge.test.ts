@@ -247,6 +247,7 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
       "health_connect",
       "healthkit",
       "usage",
+      "daily",
     ]);
     const switched = await client.updateSourceSettings({
       source: "github",
@@ -324,15 +325,22 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     expect(confirmed.osWidgets.some((item) => item.artifact.title === recipe.title)).toBe(true);
     const duplicate = await proposeWidget(client, { reply: JSON.stringify(recipe) });
     expect(duplicate.errors.join()).toContain("이미 보드에 있는 위젯");
+    const fraction = await proposeWidget(client, {
+      reply: JSON.stringify({ ...recipe, title: "소수 목표 링", chart: "ring", goal: 2.5 }),
+    });
+    expect(fraction.accepted).toBe(true);
+    expect(fraction.errors).toEqual([]);
+    const baseline = fraction.snapshot;
     for (const patch of [
       { id: "x", status: "active" }, { days: 366 }, { metric: "health.steps.daily" },
       { chart: "ring" }, { chart: "unknown" }, { chart: "ring", goal: 1e21 },
+      { chart: "ring", goal: 0 },
       { title: "제목\n줄바꿈" },
     ]) {
       const result = await proposeWidget(client, { reply: JSON.stringify({ ...recipe, title: "새 위젯", ...patch }) });
       expect(result.accepted).toBe(false);
-      expect(result.snapshot.pinned).toEqual(confirmed.pinned);
-      expect(result.snapshot.autoFeed).toEqual(confirmed.autoFeed);
+      expect(result.snapshot.pinned).toEqual(baseline.pinned);
+      expect(result.snapshot.autoFeed).toEqual(baseline.autoFeed);
     }
     await client.applyUserPolicy({
       actionType: "goal_target", relatedMetricKeys: [recipe.metric],

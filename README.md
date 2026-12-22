@@ -31,7 +31,7 @@ One은 개인 데이터 기록이 쌓일수록 위젯 구성을 스스로 제안
 
 AI 안내문에는 이번 요청, 최근 대화 최대 6회, 현재 위젯의 제목과 설정, 연결된 지표의 키·이름·단위·기본 집계 방식이 포함된다. 원본 기록이나 소스 키는 넣지 않는다. 대화에 직접 적은 내용은 전송되므로 비밀키를 입력하지 않는다.
 
-응답 예시: `{"title":"커밋 달력","metric":"github.commits.daily","aggregation":"sum","days":30,"chart":"calendar"}`. `stat`, `calendar`, `ring`(양의 정수 `goal` 필요), `trend`, `scatter`(다른 지표 `compare` 필요)를 지원한다. 추세와 상관관계는 14일 이상이어야 한다. Rust 코어가 연결 상태와 형식을 검증하고 로컬 템플릿으로 미리보기를 만든다. 자동 생성 제안은 대화와 별개로 인박스에서 승인한다.
+응답 예시: `{"title":"커밋 달력","metric":"github.commits.daily","aggregation":"sum","days":30,"chart":"calendar"}`. `stat`, `calendar`, `ring`(`goal` 필요, 0보다 크고 4,294,967,295 이하의 수), `trend`, `scatter`(다른 지표 `compare` 필요)를 지원한다. 추세와 상관관계는 14일 이상이어야 한다. Rust 코어가 연결 상태와 형식을 검증하고 로컬 템플릿으로 미리보기를 만든다. 자동 생성 제안은 대화와 별개로 인박스에서 승인한다.
 
 ## 홈 화면에 추가하기
 

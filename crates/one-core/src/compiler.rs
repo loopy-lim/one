@@ -197,7 +197,9 @@ fn widget_proposal(
     ) {
         ("stat", None, None) => templates::stat_card(title, &metric.unit),
         ("calendar", None, None) => templates::heatmap(title, &metric.unit),
-        ("ring", Some(goal), None) if goal.is_finite() && goal > 0.0 => {
+        ("ring", Some(goal), None)
+            if goal.is_finite() && goal > 0.0 && goal <= f64::from(u32::MAX) =>
+        {
             if let Some(saved) = engine.goal_target(&metric.key).map_err(|e| e.to_string())?
                 && (saved - goal).abs() > f64::EPSILON
             {
