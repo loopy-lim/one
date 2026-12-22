@@ -16,7 +16,7 @@ jobs:
       - name: Test Cloudflare Worker API
         run: bun test apps/api/tests
       - name: Verify site HTML and static assets
-        run: test -f apps/site/index.html && test -f apps/site/privacy.html && test -f apps/site/demo.js && test -f apps/site/style.css
+        run: test -f apps/site/index.html && test -f apps/site/privacy.html && test -f apps/site/connect.html && test -f apps/site/demo.js && test -f apps/site/style.css && test -f apps/site/connect.css && test -f apps/site/connect.js
 
   rust-and-workspace:
     runs-on: ubuntu-latest

@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>연결 가이드 | One</title>
+  <meta name="description" content="One을 연결하는 방법을 한눈에 비교하고 앱에서 누를 순서를 확인하세요. API 키 없이, 내 서버로, 내 키로.">
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./connect.css">
+  <noscript><style>.filter, .tabs { display: none; } .lane-head { display: block; } .rows { padding-top: 0; }</style></noscript>
+  <script src="./connect.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#board">연결 방법으로 건너뛰기</a>
+
+  <div class="shell">
+    <header class="brand-bar">
+      <a class="brand" href="./" aria-label="One 소개로">
+        <svg class="brand-mark" viewBox="0 0 32 32" width="22" height="22" aria-hidden="true">
+          <rect x="2" y="2" width="28" height="28" rx="8" fill="#141416"/>
+          <circle cx="16" cy="16" r="7.5" fill="none" stroke="#F6F6F4" stroke-width="2.4" stroke-opacity="0.24"/>
+          <path d="M16 8.5A7.5 7.5 0 1 1 9.5 19.75" fill="none" stroke="#F6F6F4" stroke-width="2.4" stroke-linecap="round"/>
+          <circle cx="16" cy="8.5" r="2.2" fill="var(--widget-accent)"/>
+        </svg>
+        <span class="brand-name">One</span>
+      </a>
+      <a class="top-link" href="./#downloads">베타 다운로드</a>
+    </header>
+
+    <main>
+      <div class="guide-head">
+        <h1 class="hero-title">연결할 수 있는 방법은 한 가지가 아니에요.</h1>
+        <p class="hero-lead">기기가 바깥에 맡기는 것이 적은 것부터 늘어놨어요. 행을 고르면 앱에서 누를 순서가 열려요.</p>
+        <div class="key">
+          <span class="flow" role="img" aria-label="기록과 키가 모두 바깥으로 나가는 예시" data-record="summary" data-key="1">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+          <p>점선이 기기 경계예요. 실선은 기기 안에 머물고, 파란 점선은 바깥으로 나가요. <b>기록</b>은 지표 요약만, <b>키</b>는 암호화해 둔 키만 나가요. 원본 일일 기록은 어느 방법에서도 나가지 않아요.</p>
+        </div>
+      </div>
+
+      <div class="board" id="board">
+        <div class="filter" role="group" aria-label="연결 방법 골라 보기">
+          <button type="button" class="chip" data-filter="all" aria-pressed="true">전체</button>
+          <button type="button" class="chip" data-filter="nokey" aria-pressed="false">키 없이</button>
+          <button type="button" class="chip" data-filter="free" aria-pressed="false">요금 없이</button>
+          <button type="button" class="chip" data-filter="account" aria-pressed="false">계정으로</button>
+        </div>
+        <p class="empty" id="empty" hidden>이 조건에 맞는 연결 방법이 없어요. <button type="button" class="chip" id="reset">전체 보기</button></p>
+        <div class="tabs" role="tablist" aria-label="연결 종류">
+          <button type="button" class="tab" role="tab" id="tab-ai" aria-controls="lane-ai" aria-selected="true" tabindex="0">AI 연결</button>
+          <button type="button" class="tab" role="tab" id="tab-data" aria-controls="lane-data" aria-selected="false" tabindex="-1">데이터 연결</button>
+          <button type="button" class="tab" role="tab" id="tab-api" aria-controls="lane-api" aria-selected="false" tabindex="-1">서비스 API</button>
+        </div>
+        <div class="lanes">
+        <section class="lane" id="lane-ai" role="tabpanel" aria-labelledby="tab-ai">
+          <h2 class="lane-head">AI 연결</h2>
+          <ul class="rows">
+            <li class="m" id="m-preset" data-tags="nokey free">
+              <details>
+                <summary aria-controls="d-preset">
+                  <span class="r-text">
+                    <span class="r-name">기기 프리셋</span>
+                    <span class="r-tag">AI 없이 규칙으로 처리</span>
+                    <span class="r-need">준비물 없음</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 없어요" data-record="inside" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-preset">
+                  <div class="d-head">
+                    <h3 class="d-name">기기 프리셋</h3>
+                    <p class="d-tag">AI 없이 자주 쓰는 한국어 요청을 규칙으로 처리해요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>오늘의 보드</b><i aria-hidden="true">›</i><b>새 위젯</b></p>
+                  <ol class="steps"><li>예시를 탭하거나 “오늘 걸음 수 위젯 만들어줘”라고 적어요</li><li>미리보기를 확인하고 <b>보드에 추가</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>없음</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>자유로운 디자인은 AI 연결이 필요해요.</li><li>AI를 연결한 뒤에는 예시를 탭해도 전송되지 않아요. 직접 보내야 해요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-beta" data-tags="nokey free">
+              <details>
+                <summary aria-controls="d-beta">
+                  <span class="r-text">
+                    <span class="r-name">One 베타 AI</span>
+                    <span class="r-tag">키 없이 무료 베타 서버</span>
+                    <span class="r-need">준비물 없음</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 지표 요약만 보내고 키는 없어요" data-record="summary" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-beta">
+                  <div class="d-head">
+                    <h3 class="d-name">One 베타 AI</h3>
+                    <p class="d-tag">API 키 없이 무료 공개 베타 서버와 대화해요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>AI 연결</b><i aria-hidden="true">›</i><b>One 베타 AI</b></p>
+                  <ol class="steps"><li><b>설정</b>의 <b>AI 연결</b>에서 <b>One 베타 AI</b>를 골라 <b>저장</b></li><li><b>연결 확인</b>을 눌러 “서버가 응답했습니다 · 모델 N개”를 확인해요</li><li><b>새 위젯</b>에서 대화를 시작해요</li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>지표 요약</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>없음</dd></div><div><dt>요금</dt><dd>무료 · 일일 한도</dd></div></dl>
+                  <ul class="notes"><li><b>새 위젯</b> 화면의 <b>무료 베타 AI 켜기</b>로 바로 켤 수도 있어요.</li><li>지표 요약(누적 일수·최근 값·7일 평균)만 보내요. 일일 무료 호출 한도가 있어요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-local" data-tags="nokey free pc">
+              <details>
+                <summary aria-controls="d-local">
+                  <span class="r-text">
+                    <span class="r-name">개인 서버</span>
+                    <span class="r-tag">내 PC·폰의 OpenAI 호환 서버</span>
+                    <span class="r-need">준비물 내 PC·서버</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 지표 요약만 보내고 키는 없어요" data-record="summary" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-local">
+                  <div class="d-head">
+                    <h3 class="d-name">개인 서버</h3>
+                    <p class="d-tag">내 PC나 폰에서 돌리는 OpenAI 호환 서버와 대화해요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>AI 연결</b><i aria-hidden="true">›</i><b>개인 서버</b></p>
+                  <ol class="steps"><li>LM Studio, Ollama, llama.cpp 서버를 켜요</li><li><b>개인 서버</b>를 고르고 서버 주소를 입력해요. <b>http://192.168.0.7:1234</b>처럼 호스트만 적으면 <b>/v1</b>을 붙여요</li><li>모델 이름은 그 서버 모델 목록의 id</li><li><b>API 키 (선택)</b>은 비워 두고 <b>저장</b> → <b>연결 확인</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>지표 요약</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>내 PC·서버</dd></div><div><dt>요금</dt><dd>추가 요금 없음</dd></div></dl>
+                  <ul class="notes"><li>지표 요약(누적 일수·최근 값·7일 평균)만 내 서버로 가요.</li><li>HTTP 주소에서는 키를 사용할 수 없어요.</li><li>폰에서 PC의 LAN 포트로 직접 접근할 수 없으면 Tailscale 같은 VPN 주소(<b>https://…</b>)를 쓰세요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-external" data-tags="nokey account">
+              <details>
+                <summary aria-controls="d-external">
+                  <span class="r-text">
+                    <span class="r-name">외부 AI 복사</span>
+                    <span class="r-tag">안내문 복사해 외부 AI에 질문</span>
+                    <span class="r-need">준비물 외부 AI 계정</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 지표 요약만 보내고 키는 없어요" data-record="summary" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-external">
+                  <div class="d-head">
+                    <h3 class="d-name">외부 AI 복사</h3>
+                    <p class="d-tag">안내문을 복사해 Claude, ChatGPT, Gemini에 직접 물어보고 답을 붙여넣어요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>오늘의 보드</b><i aria-hidden="true">›</i><b>새 위젯</b><i aria-hidden="true">›</i><b>외부 AI 복사</b></p>
+                  <ol class="steps"><li><b>새 위젯</b>에서 <b>외부 AI 복사</b>를 눌러요</li><li>요청을 적고 <b>외부 AI용 안내문 복사</b></li><li>외부 AI에 붙여넣고 답을 받아요</li><li>받은 JSON을 <b>외부 AI가 답한 JSON을 붙여넣으세요</b> 칸에 넣고 <b>응답 적용</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>지표 요약</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>외부 AI 계정</dd></div><div><dt>요금</dt><dd>해당 AI 요금</dd></div></dl>
+                  <ul class="notes"><li>안내문에는 이번 요청, 최근 대화 최대 6회, 위젯 제목과 설정, 연결된 지표의 키·이름·단위·집계 방식이 들어가요. 원본 기록과 소스 키는 빼요.</li><li>대화에 직접 적은 내용은 그대로 전송되니 비밀키는 적지 마세요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-byok" data-tags="">
+              <details>
+                <summary aria-controls="d-byok">
+                  <span class="r-text">
+                    <span class="r-name">클라우드 API</span>
+                    <span class="r-tag">내 API 키로 클라우드 모델</span>
+                    <span class="r-need">준비물 API 키</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 지표 요약만 보내고 키는 암호화해 기기에 보관해요" data-record="summary" data-key="1">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-byok">
+                  <div class="d-head">
+                    <h3 class="d-name">클라우드 API</h3>
+                    <p class="d-tag">내 API 키로 OpenAI·OpenRouter 모델을 써요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>AI 연결</b><i aria-hidden="true">›</i><b>클라우드 API</b></p>
+                  <ol class="steps"><li><b>클라우드 API</b>를 고르고 <b>OpenAI</b>, <b>OpenRouter</b> 또는 <b>직접 입력</b>을 선택해요</li><li>API 키와 모델 이름을 입력해요 (예: <b>gpt-4.1-mini</b>)</li><li><b>저장</b> → <b>연결 확인</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>지표 요약</dd></div><div><dt>키</dt><dd>암호화해 기기에 보관</dd></div><div><dt>준비물</dt><dd>API 키</dd></div><div><dt>요금</dt><dd>제공자 요금</dd></div></dl>
+                  <ul class="notes"><li>지표 요약(누적 일수·최근 값·7일 평균)과 키는 해당 제공자로만 가요.</li><li><b>위젯 자동 제안</b>을 켜면 새 기록이 쌓일 때 요청해 요금이 생길 수 있어요.</li></ul>
+                </div>
+              </details>
+            </li>
+          </ul>
+        </section>
+
+        <section class="lane" id="lane-data" role="tabpanel" aria-labelledby="tab-data">
+          <h2 class="lane-head">데이터 연결</h2>
+          <ul class="rows">
+            <li class="m" id="m-sample" data-tags="nokey free">
+              <details>
+                <summary aria-controls="d-sample">
+                  <span class="r-text">
+                    <span class="r-name">샘플 연결</span>
+                    <span class="r-tag">7일 가상 기록으로 먼저 시험</span>
+                    <span class="r-need">준비물 없음</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 없어요" data-record="inside" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-sample">
+                  <div class="d-head">
+                    <h3 class="d-name">샘플 연결</h3>
+                    <p class="d-tag">7일치 가상 기록으로 성장 흐름을 먼저 시험해요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>소스의 샘플 연결</b></p>
+                  <ol class="steps"><li>GitHub·Health Connect 행의 <b>샘플 연결</b>, API 사용량의 <b>샘플 연결</b>, 일상 기록의 <b>샘플 7일 채우기</b></li><li>인박스에 올린 제안을 <b>보드에 추가</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>없음</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>실제 연결로 전환하면 그 소스의 샘플 기록을 지워요. 다시 샘플로 연결하면 실제 기록을 지워요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-daily" data-tags="nokey free">
+              <details>
+                <summary aria-controls="d-daily">
+                  <span class="r-text">
+                    <span class="r-name">일상 기록</span>
+                    <span class="r-tag">숫자를 직접 적어 쌓기</span>
+                    <span class="r-need">준비물 없음</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 없어요" data-record="inside" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-daily">
+                  <div class="d-head">
+                    <h3 class="d-name">일상 기록</h3>
+                    <p class="d-tag">물 마시기, 독서, 집중 시간 같은 숫자를 직접 적어 쌓아요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>일상 기록</b></p>
+                  <ol class="steps"><li><b>빈 기록으로 시작</b> 또는 <b>샘플 7일 채우기</b></li><li><b>오늘 기록 입력</b>에 숫자를 넣고 <b>오늘 기록 저장</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>없음</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>외부 계정 없이 기기에 직접 기록해요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-gh-public" data-tags="nokey free">
+              <details>
+                <summary aria-controls="d-gh-public">
+                  <span class="r-text">
+                    <span class="r-name">GitHub · 사용자명만</span>
+                    <span class="r-tag">공개 저장소 커밋·PR</span>
+                    <span class="r-need">준비물 GitHub 사용자명</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 없어요" data-record="inside" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-gh-public">
+                  <div class="d-head">
+                    <h3 class="d-name">GitHub · 사용자명만</h3>
+                    <p class="d-tag">공개 저장소의 커밋과 병합된 PR을 저장소별로, 하루 단위로 쌓아요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>GitHub</b><i aria-hidden="true">›</i><b>실제 연결</b></p>
+                  <ol class="steps"><li>GitHub 행의 <b>실제 연결</b></li><li><b>사용자명 또는 조직</b>을 입력해요</li><li><b>저장소 (선택)</b>을 비워 두면 최근에 push한 공개 저장소 6개를 추적해요</li><li><b>저장하고 동기화</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>GitHub 사용자명</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>조회 요청에 사용자명과 저장소 이름이 포함돼요.</li><li>GitHub API는 IP당 시간당 60회로 제한돼요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-health" data-tags="nokey free android">
+              <details>
+                <summary aria-controls="d-health">
+                  <span class="r-text">
+                    <span class="r-name">Health Connect</span>
+                    <span class="r-tag">Android 걸음·수면 가져오기</span>
+                    <span class="r-need">준비물 Android · 걸음·수면 권한</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 없어요" data-record="inside" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-health">
+                  <div class="d-head">
+                    <h3 class="d-name">Health Connect</h3>
+                    <p class="d-tag">하루 걸음 합계와 수면 시간을 Android에서 읽어 와요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>Health Connect</b><i aria-hidden="true">›</i><b>실제 연결</b></p>
+                  <ol class="steps"><li>Health Connect 행의 <b>실제 연결</b></li><li>권한 요청에서 <b>걸음 수</b>와 <b>수면 세션</b>을 허용해요</li><li>하루 걸음 합계와 수면 시간이 각 지표로 쌓여요</li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>Android · 걸음·수면 권한</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>Android에서만 쓸 수 있어요. iOS에는 실제 연결 단추가 없어요. HealthKit 실제 연결은 아직 없어요.</li><li>AI 연결이나 자동 성장을 켜면 요약 통계만 설정한 모델 서버로 가요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-usage-manual" data-tags="nokey free">
+              <details>
+                <summary aria-controls="d-usage-manual">
+                  <span class="r-text">
+                    <span class="r-name">API 사용량 · 직접 입력</span>
+                    <span class="r-tag">하루 비용·남은 한도 직접 입력</span>
+                    <span class="r-need">준비물 없음</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 없어요" data-record="inside" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-usage-manual">
+                  <div class="d-head">
+                    <h3 class="d-name">API 사용량 · 직접 입력</h3>
+                    <p class="d-tag">하루 API 비용과 남은 AI 한도를 직접 적어요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>API 사용량</b><i aria-hidden="true">›</i><b>직접 입력</b></p>
+                  <ol class="steps"><li><b>직접 입력</b></li><li>서비스 사용량 화면에서 확인한 <b>하루 API 비용 (USD)</b>와 <b>남은 AI 한도 (%)</b>를 입력해요</li><li><b>기록 저장</b> 뒤 인박스의 일일 비용 그래프와 잔여율 링을 <b>보드에 추가</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>없음</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>같은 날(UTC) 다시 저장하면 이전 값을 교체해요.</li><li>ChatGPT·Claude 구독 계정에 자동으로 접근하지 않아요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-gh-login" data-tags="nokey free account">
+              <details>
+                <summary aria-controls="d-gh-login">
+                  <span class="r-text">
+                    <span class="r-name">GitHub · 로그인</span>
+                    <span class="r-tag">브라우저 코드로 승인</span>
+                    <span class="r-need">준비물 GitHub 계정</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 암호화해 기기에 보관해요" data-record="inside" data-key="1">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-gh-login">
+                  <div class="d-head">
+                    <h3 class="d-name">GitHub · 로그인</h3>
+                    <p class="d-tag">브라우저에서 코드를 승인하면 토큰을 직접 만들지 않아도 돼요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>GitHub</b><i aria-hidden="true">›</i><b>GitHub으로 로그인</b></p>
+                  <ol class="steps"><li><b>실제 연결</b> → <b>GitHub으로 로그인</b></li><li>브라우저에서 안내 주소를 열고 앱이 보여 주는 코드를 입력해요</li><li>승인 뒤 앱으로 돌아와 <b>저장하고 동기화</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>암호화해 기기에 보관</dd></div><div><dt>준비물</dt><dd>GitHub 계정</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>이 로그인은 비공개 저장소 권한을 요청하지 않아요.</li><li>Client ID가 없는 빌드에는 이 버튼이 없어요. 그때는 사용자명과 토큰으로 연결해요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-gh-token" data-tags="free">
+              <details>
+                <summary aria-controls="d-gh-token">
+                  <span class="r-text">
+                    <span class="r-name">GitHub · 토큰</span>
+                    <span class="r-tag">비공개 저장소·넉넉한 한도</span>
+                    <span class="r-need">준비물 GitHub 토큰</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 암호화해 기기에 보관해요" data-record="inside" data-key="1">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-gh-token">
+                  <div class="d-head">
+                    <h3 class="d-name">GitHub · 토큰</h3>
+                    <p class="d-tag">비공개 저장소와 더 넉넉한 요청 한도가 필요할 때요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>GitHub</b><i aria-hidden="true">›</i><b>실제 연결</b></p>
+                  <ol class="steps"><li>GitHub 설정에서 fine-grained personal access token을 만들어요. 필요한 저장소만 선택하고 <b>Contents</b>, <b>Pull requests</b>에 읽기 권한을 줘요</li><li><b>실제 연결</b> → <b>GitHub 토큰 (선택)</b>에 붙여넣어요</li><li>비공개 저장소는 이름을 직접 적고 <b>저장하고 동기화</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>암호화해 기기에 보관</dd></div><div><dt>준비물</dt><dd>GitHub 토큰</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>토큰은 암호화해 이 기기에만 보관하고 GitHub에만 보내요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-usage-router" data-tags="free">
+              <details>
+                <summary aria-controls="d-usage-router">
+                  <span class="r-text">
+                    <span class="r-name">API 사용량 · OpenRouter</span>
+                    <span class="r-tag">지출 한도 둔 키로 자동 조회</span>
+                    <span class="r-need">준비물 OpenRouter 키</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 암호화해 기기에 보관해요" data-record="inside" data-key="1">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-usage-router">
+                  <div class="d-head">
+                    <h3 class="d-name">API 사용량 · OpenRouter</h3>
+                    <p class="d-tag">지출 한도를 둔 키로 하루 비용과 키별 잔여율을 조회해요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>API 사용량</b><i aria-hidden="true">›</i><b>OpenRouter 연결</b></p>
+                  <ol class="steps"><li>OpenRouter에서 지출 상한을 설정한 키를 만들어요</li><li><b>OpenRouter 연결</b>에 키를 입력해요</li><li><b>앱과 홈 위젯에서 자동 동기화</b>를 고르고 <b>조회하고 연결</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>암호화해 기기에 보관</dd></div><div><dt>준비물</dt><dd>OpenRouter 키</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
+                  <ul class="notes"><li>무제한 키는 잔여율을 계산할 수 없어 연결하지 않아요.</li><li>키를 변경하거나 해제하면 이전 키의 기록을 지워요.</li></ul>
+                </div>
+              </details>
+            </li>
+          </ul>
+        </section>
+
+        <section class="lane" id="lane-api" role="tabpanel" aria-labelledby="tab-api">
+          <h2 class="lane-head">서비스 API</h2>
+          <ul class="rows">
+            <li class="m" id="m-api-public" data-tags="nokey">
+              <details>
+                <summary aria-controls="d-api-public">
+                  <span class="r-text">
+                    <span class="r-name">공개 API</span>
+                    <span class="r-tag">키 없이 읽을 수 있는 주소</span>
+                    <span class="r-need">준비물 공개 HTTPS 주소</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 없어요" data-record="inside" data-key="0">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-api-public">
+                  <div class="d-head">
+                    <h3 class="d-name">공개 API</h3>
+                    <p class="d-tag">키 없이 누구나 읽을 수 있는 HTTPS 주소에서 값을 가져와요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>오늘의 보드</b><i aria-hidden="true">›</i><b>새 위젯</b></p>
+                  <ol class="steps"><li><b>새 위젯</b>에서 서비스와 원하는 값을 적어요. “주문액 위젯 만들어줘, orders.example.org”</li><li>AI가 올린 <b>{이름} 조회를 허용할까요?</b> 카드에서 주소, 숫자 항목, 조회 횟수를 확인해요</li><li><b>한 번 조회해 미리보기</b></li><li>갱신 간격을 고르고 <b>보드에 추가</b> — 이때 연결이 저장돼요</li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>공개 HTTPS 주소</dd></div><div><dt>요금</dt><dd>서비스 정책</dd></div></dl>
+                  <ul class="notes"><li>GET이라고 부작용이나 비용이 없는 건 아니에요. 공식 주소와 권한을 직접 확인하세요.</li><li>키는 대화나 URL에 넣지 말고 카드의 입력창에만 적으세요.</li><li>HTTPS GET과 JSON 1 MiB 응답까지 조회해요. 임의 코드는 실행하지 않아요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-api-key" data-tags="">
+              <details>
+                <summary aria-controls="d-api-key">
+                  <span class="r-text">
+                    <span class="r-name">API 키</span>
+                    <span class="r-tag">Bearer·x-api-key 인증 주소</span>
+                    <span class="r-need">준비물 그 서비스의 API 키</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 암호화해 기기에 보관해요" data-record="inside" data-key="1">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-api-key">
+                  <div class="d-head">
+                    <h3 class="d-name">API 키</h3>
+                    <p class="d-tag">Bearer나 x-api-key로 인증하는 서비스의 값을 가져와요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>오늘의 보드</b><i aria-hidden="true">›</i><b>새 위젯</b></p>
+                  <ol class="steps"><li><b>새 위젯</b>에서 서비스와 원하는 값을 적어요</li><li>제안 카드의 <b>API 키</b> 칸에 키를 입력해요 — <b>대화 대신 여기에 입력하세요</b></li><li><b>한 번 조회해 미리보기</b> 뒤 <b>보드에 추가</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>암호화해 기기에 보관</dd></div><div><dt>준비물</dt><dd>그 서비스의 API 키</dd></div><div><dt>요금</dt><dd>서비스 정책</dd></div></dl>
+                  <ul class="notes"><li>인증 정보는 AI에 보내지 않아요. 키는 암호화해 기기에 두고 그 서버로만 보내요.</li></ul>
+                </div>
+              </details>
+            </li>
+            <li class="m" id="m-api-oauth" data-tags="nokey account">
+              <details>
+                <summary aria-controls="d-api-oauth">
+                  <span class="r-text">
+                    <span class="r-name">OAuth 로그인</span>
+                    <span class="r-tag">브라우저·기기 코드로 승인</span>
+                    <span class="r-need">준비물 그 서비스 계정</span>
+                  </span>
+                  <span class="flow" role="img" aria-label="기록은 기기를 떠나지 않고 키는 암호화해 기기에 보관해요" data-record="inside" data-key="1">
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">기록</span><i class="flow-in"></i><i class="flow-go"></i></span>
+            <span class="flow-row" aria-hidden="true"><span class="flow-name">키</span><i class="flow-in is-key"></i><i class="flow-go is-key"></i></span>
+          </span>
+                </summary>
+                <div class="detail" id="d-api-oauth">
+                  <div class="d-head">
+                    <h3 class="d-name">OAuth 로그인</h3>
+                    <p class="d-tag">로그인이 필요한 서비스는 브라우저나 기기 코드로 승인해요.</p>
+                  </div>
+                  <p class="d-path"><span class="d-path-label">앱에서</span><b>오늘의 보드</b><i aria-hidden="true">›</i><b>새 위젯</b></p>
+                  <ol class="steps"><li>AI가 OAuth 연결을 제안하면 <b>로그인 정보 확인</b>을 눌러요. 권한 요청과 토큰 주소가 표시돼요</li><li><b>브라우저로 로그인</b> 또는 <b>기기 코드로 로그인</b></li><li>서비스에서 승인하고 One으로 돌아와요</li><li>미리보기를 확인하고 <b>보드에 추가</b></li></ol>
+                  <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>암호화해 기기에 보관</dd></div><div><dt>준비물</dt><dd>그 서비스 계정</dd></div><div><dt>요금</dt><dd>서비스 정책</dd></div></dl>
+                  <ul class="notes"><li>비밀 키 없는 공개 클라이언트를 지원하는 서비스만 돼요.</li><li>로그인을 누르기 전에는 아무것도 등록하지 않아요. 콜백 주소나 인증 코드를 대화로 전달하지 마세요.</li></ul>
+                </div>
+              </details>
+            </li>
+          </ul>
+        </section>
+        </div>
+        <aside class="detail-slot" id="detail-slot"></aside>
+      </div>
+
+      <section class="manage" aria-labelledby="manage-title">
+        <h2 id="manage-title">연결을 바꾸거나 지우려면</h2>
+        <p><b>설정</b>의 <b>보안</b>에서 키를 교체하거나 삭제하고, 연결한 API 위젯을 <b>지금 갱신</b>하거나 <b>연결 해제</b>할 수 있어요. 해제해도 기존 기록은 남아요. 서비스에서 내 승인을 취소하려면 그 서비스의 설정에서 하세요.</p>
+      </section>
+    </main>
+
+    <footer class="footnote">
+      <p>경로는 앱의 <b>설정</b> 화면 기준이에요. 모바일은 <b>메뉴</b> → <b>설정</b>, 데스크톱은 왼쪽 <b>설정</b>에서 열어요.</p>
+      <nav class="foot-links" aria-label="하단 링크">
+        <a href="./">위젯 체험</a>
+        <a href="./privacy.html">개인정보 처리방침</a>
+        <a href="https://github.com/loopy-lim/one/releases" target="_blank" rel="noopener noreferrer">릴리스 노트</a>
+      </nav>
+    </footer>
+  </div>
+</body>
+</html>

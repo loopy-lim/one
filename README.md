@@ -2,6 +2,8 @@
 
 One은 개인 데이터 기록이 쌓일수록 위젯 구성을 스스로 제안하고 업그레이드하는 대시보드 앱이다. SQLite 기반 Rust 코어(`one-core`)와 단일 소스 UI(`@one/app-ui`) 위에서 Desktop(Tauri)과 Mobile(Android, iOS)을 함께 구동한다.
 
+연결 방법은 [one.ll3.kr/connect.html](https://one.ll3.kr/connect.html)에서 기록과 키가 기기를 떠나는지 기준으로 비교하고 앱에서 누를 순서를 확인할 수 있다. 화면의 문구와 단계는 `@one/app-ui`의 실제 라벨을 따르므로 앱 라벨이 바뀌면 `apps/site/connect.html`을 함께 갱신한다.
+
 ## 동작 방식
 
 데이터 소스를 연결하거나 기록이 누적되면 엔진이 성장 이벤트를 평가해 `인박스`에 점선 드래프트 카드를 올린다. 사용자가 `보드에 추가`를 선택한 위젯만 `보드`에 실선 카드로 고정된다.
@@ -134,7 +136,7 @@ AI는 공식 인증 서버만 알면 `auth: "oauth"`, `oauth: {"issuer":"https:/
 | `packages/app-ui` | `@unikit-bridge/ui` 기반 단일 소스 UI(보드, 대화, 인박스, 홈 위젯, 설정, 7종 데이터 위젯) |
 | `apps/desktop` | Tauri v2 + Vite 데스크톱 앱 (macOS · Windows · Linux 번들 패키징 포함) |
 | `apps/mobile` | React Native 0.87 Android · iOS 앱. `health/`와 `android/app/.../health/`는 Health Connect TurboModule이다. |
-| `apps/site` | [one.ll3.kr](https://one.ll3.kr) 공개 베타 소개·체험·다운로드 사이트 및 개인정보 처리방침(`privacy.html`) |
+| `apps/site` | [one.ll3.kr](https://one.ll3.kr) 공개 베타 소개·체험·다운로드 사이트, 연결 가이드(`connect.html`) 및 개인정보 처리방침(`privacy.html`) |
 | `apps/api` | [api.one.ll3.kr](https://api.one.ll3.kr) Cloudflare Workers 무료 베타 AI 프록시 및 추후 로그인·결제 확장용 D1 스키마·웹훅 검증기 |
 
 시각 규칙과 컴포넌트 구성은 [DESIGN.md](DESIGN.md)에 정리되어 있다.

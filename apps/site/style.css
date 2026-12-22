@@ -91,6 +91,18 @@ body {
   gap: 12px;
 }
 
+.head-links {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+a.chip {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
 .install {
   position: relative;
   z-index: 10;
