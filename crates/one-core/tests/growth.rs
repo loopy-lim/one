@@ -260,6 +260,41 @@ fn maturity_patch_promotes_archives_parent_and_rolls_back() {
 }
 
 #[test]
+fn cross_domain_distinguishes_history_from_overlap_and_refreshes_on_resync() {
+    let mut engine = support::engine();
+    engine.set_today(support::today() - Duration::days(1));
+    engine.connect_source("github", 14).unwrap();
+    engine.set_today(support::today());
+    engine.connect_source("health_connect", 13).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let trigger = support::trigger(&snapshot, "cross_domain");
+    assert_eq!(trigger.reason.matches("데이터 부족 (14일 미만)").count(), 4);
+
+    engine.connect_source("health_connect", 14).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let trigger = support::trigger(&snapshot, "cross_domain");
+    assert_eq!(
+        trigger.reason.matches("동시 기록 부족 (13/14일)").count(),
+        4
+    );
+    assert!(!trigger.fired);
+
+    engine.connect_source("github", 14).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let trigger = support::trigger(&snapshot, "cross_domain");
+    assert!(trigger.fired);
+    assert_eq!(
+        trigger.reason,
+        concat!(
+            "수면 시간×일일 커밋 r=0.97 → CorrelationScatter 제안 · ",
+            "수면 시간×병합된 PR 상관 약함 (r=0.14) · ",
+            "일일 걸음×일일 커밋 상관 약함 (r=0.26) · ",
+            "일일 걸음×병합된 PR 상관 약함 (r=0.39)"
+        )
+    );
+}
+
+#[test]
 fn cross_domain_correlation_proposes_scatter_until_rejected() {
     let mut engine = support::engine();
     engine.connect_source("github", 14).unwrap();

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, btree_map::Entry};
 
 use chrono::{Duration, NaiveDate};
 use unikit_bridge::Result;
@@ -409,11 +409,10 @@ fn cross_domain(engine: &mut Engine) -> Result<TriggerEvaluation> {
     });
     let mut proposed = Vec::new();
     let mut reasons = Vec::new();
+    let mut series = BTreeMap::new();
     for (x, y) in pairs {
         let pair_label = format!("{}×{}", x.display_name, y.display_name);
-        let x_days = engine.store.sample_days(&x.key)?;
-        let y_days = engine.store.sample_days(&y.key)?;
-        if x_days < CROSS_DOMAIN_MIN_DAYS || y_days < CROSS_DOMAIN_MIN_DAYS {
+        if x.sample_days < CROSS_DOMAIN_MIN_DAYS || y.sample_days < CROSS_DOMAIN_MIN_DAYS {
             reasons.push(format!(
                 "{pair_label} 데이터 부족 ({}일 미만)",
                 CROSS_DOMAIN_MIN_DAYS
@@ -422,14 +421,18 @@ fn cross_domain(engine: &mut Engine) -> Result<TriggerEvaluation> {
         }
         let today = engine.today();
         let start = today - Duration::days(i64::from(CROSS_DOMAIN_MIN_DAYS - 1));
-        let xs = runtime::daily_points(engine, x, None, start, today)?;
-        let ys: BTreeMap<_, _> = runtime::daily_points(engine, y, None, start, today)?
-            .into_iter()
-            .collect();
+        for metric in [x, y] {
+            if let Entry::Vacant(entry) = series.entry((today, metric.key.as_str())) {
+                let points = runtime::daily_points(engine, metric, None, start, today)?;
+                entry.insert(points.into_iter().collect::<BTreeMap<_, _>>());
+            }
+        }
+        let xs = &series[&(today, x.key.as_str())];
+        let ys = &series[&(today, y.key.as_str())];
         let mut aligned_x = Vec::new();
         let mut aligned_y = Vec::new();
-        for (day, x_val) in xs {
-            if let Some(&y_val) = ys.get(&day) {
+        for (day, &x_val) in xs {
+            if let Some(&y_val) = ys.get(day) {
                 aligned_x.push(x_val);
                 aligned_y.push(y_val);
             }
