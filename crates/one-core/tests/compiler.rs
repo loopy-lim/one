@@ -45,6 +45,43 @@ fn accept(engine: &mut Engine, json: String) -> SubmitCompiledOutput {
 }
 
 #[test]
+fn compiler_uses_calendar_windows_and_counts_days_outside_the_baseline() {
+    let mut engine = support::engine();
+    engine.connect_source("github", 0).unwrap();
+    let latest = support::today() - chrono::Duration::days(3);
+    let samples = [
+        (14, 91.0),
+        (13, 1.0),
+        (7, 3.0),
+        (6, 5.0),
+        (1, 7.0),
+        (0, 10.0),
+        (0, 2.0),
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(index, (offset, value))| {
+        support::sample(
+            COMMITS,
+            &format!("sample-{index}"),
+            latest - chrono::Duration::days(offset),
+            value,
+            None,
+        )
+    })
+    .collect::<Vec<_>>();
+    engine.ingest_samples(&samples, false).unwrap();
+    let payload = engine.get_compiler_payload().unwrap();
+    assert_eq!(payload.connected_metrics.len(), 1);
+    let commits = &payload.connected_metrics[0];
+    assert_eq!(commits.metric_key, COMMITS);
+    assert_eq!(commits.sample_days, 6);
+    assert_eq!(commits.latest_value, 12.0);
+    assert_eq!(commits.seven_day_avg, 8.0);
+    assert_eq!(commits.z_score, 3.58);
+}
+
+#[test]
 fn compiler_payload_exposes_aggregates_only() {
     let mut engine = support::engine();
     support::connect_both(&mut engine);
