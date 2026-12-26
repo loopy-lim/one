@@ -581,24 +581,25 @@ pub(crate) fn payload(engine: &Engine) -> Result<CompilerPayload> {
         let Some(latest_day) = engine.store.latest_day(&metric.key)? else {
             continue;
         };
-        let week = daily_points(
-            engine,
-            &metric,
-            None,
-            latest_day - Duration::days(6),
-            latest_day,
-        )?;
-        let baseline = daily_points(
+        let points = daily_points(
             engine,
             &metric,
             None,
             latest_day - Duration::days(13),
-            latest_day - Duration::days(1),
+            latest_day,
         )?;
-        let latest_value = week.last().map_or(0.0, |point| point.1);
-        let sample_days = engine.store.sample_days(&metric.key)?;
-        let week_values: Vec<f64> = week.iter().map(|point| point.1).collect();
-        let baseline_values: Vec<f64> = baseline.iter().map(|point| point.1).collect();
+        let week_start = latest_day - Duration::days(6);
+        let week_values: Vec<f64> = points
+            .iter()
+            .filter(|(day, _)| *day >= week_start)
+            .map(|(_, value)| *value)
+            .collect();
+        let baseline_values: Vec<f64> = points
+            .iter()
+            .filter(|(day, _)| *day < latest_day)
+            .map(|(_, value)| *value)
+            .collect();
+        let latest_value = week_values.last().copied().unwrap_or(0.0);
         connected_metrics.push(CompilerMetricSummary {
             metric_key: metric.key,
             display_name: metric.display_name,
@@ -607,7 +608,7 @@ pub(crate) fn payload(engine: &Engine) -> Result<CompilerPayload> {
             default_aggregation: metric.default_aggregation,
             dimensions: metric.dimensions,
             recommended_primitives: metric.recommended_primitives,
-            sample_days,
+            sample_days: metric.sample_days,
             latest_value: round2(latest_value),
             seven_day_avg: round2(mean(&week_values).unwrap_or(0.0)),
             z_score: round2(z_score(latest_value, &baseline_values).unwrap_or(0.0)),
