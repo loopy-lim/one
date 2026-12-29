@@ -26,6 +26,11 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
   var window: UIWindow?
 
+  func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) {
+    guard let url = contexts.first?.url, url.scheme == "kr.ll3.one", url.host == "widget" else { return }
+    RCTLinkingManager.application(UIApplication.shared, open: url, options: [:])
+  }
+
   func sceneDidBecomeActive(_ scene: UIScene) {
     WidgetSchedule.resume()
   }
@@ -41,7 +46,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     else { return }
     let window = UIWindow(windowScene: scene)
     self.window = window
-    app.factory.startReactNative(withModuleName: "One", in: window)
+    let launchOptions = options.urlContexts.first.map { [UIApplication.LaunchOptionsKey.url: $0.url] }
+    app.factory.startReactNative(withModuleName: "One", in: window, launchOptions: launchOptions)
   }
 }
 

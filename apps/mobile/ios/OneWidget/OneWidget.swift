@@ -14,6 +14,11 @@ struct Card: Decodable {
   var layout: [[Block]]? = nil
   var delta: Double? = nil
   var change: String? = nil
+  var metrics: [Reading]? = nil
+
+  struct Reading: Decodable {
+    let label, amount, unit: String
+  }
 
   struct Block: Decodable {
     let kind: String
@@ -88,6 +93,7 @@ struct Design: Decodable, View {
 struct Entry: TimelineEntry {
   let date = Date()
   let card: Card?
+  var url: URL? = nil
 }
 
 struct WidgetChoice: AppEntity {
@@ -126,7 +132,8 @@ struct Provider: AppIntentTimelineProvider {
   func current(_ configuration: ChooseCard) -> Entry {
     guard let id = configuration.card?.id ?? WidgetCards.initialID,
           let json = WidgetCards.all[id] else { return Entry(card: nil) }
-    return Entry(card: try? JSONDecoder().decode(Card.self, from: Data(json.utf8)))
+    let url = URL(string: "kr.ll3.one://widget")?.appendingPathComponent(id)
+    return Entry(card: try? JSONDecoder().decode(Card.self, from: Data(json.utf8)), url: url)
   }
 
   func snapshot(for configuration: ChooseCard, in context: Context) async -> Entry {
@@ -143,9 +150,29 @@ struct CardView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       if let card = entry.card {
-        Text(card.title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-        if let design = card.canvas {
+        if let metrics = card.metrics, !metrics.isEmpty {
+          GeometryReader { bounds in
+            let wide = bounds.size.width > bounds.size.height * 1.6
+            let columns = metrics.count == 4 ? 2 : (wide ? metrics.count : 1)
+            let rows = (metrics.count + columns - 1) / columns
+            let height = bounds.size.height / CGFloat(rows)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: columns), spacing: 0) {
+              ForEach(metrics.indices, id: \.self) { index in
+                let cell = metrics[index]
+                VStack(spacing: 2) {
+                  Text(cell.amount + (cell.unit == "%" ? "%" : " " + cell.unit))
+                    .font(.system(size: min(40, height * 0.45), weight: .bold))
+                  Text(cell.label).font(.caption).foregroundStyle(.secondary)
+                }.minimumScaleFactor(0.45).frame(maxWidth: .infinity).frame(height: height)
+              }
+            }
+          }
+          if let period = card.period { Text(period).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
+        } else if let design = card.canvas {
           design
+          if !design.layers.contains(where: { $0.text == card.title }) {
+            caption(card)
+          }
         } else if let rows = card.layout {
           ForEach(rows.indices, id: \.self) { index in
             let row = rows[index]
@@ -157,7 +184,7 @@ struct CardView: View {
                   let block = row[column]
                   Group {
                     switch block.kind {
-                    case "value": value(card)
+                    case "value": value(card, size: min(bounds.size.height * 0.64, available * CGFloat(block.weight) / total * 0.34))
                     case "chart": graphic(card)
                     case "delta": Text(card.change ?? "\((card.delta ?? 0).formatted())%")
                     case "date": Text(card.period ?? "")
@@ -169,26 +196,39 @@ struct CardView: View {
               }
             }
           }
+          caption(card)
         } else {
-          value(card)
-          graphic(card)
-          if let period = card.period { Text(period).font(.caption2).foregroundStyle(.secondary) }
+          GeometryReader { bounds in
+            let size = min(bounds.size.width * 0.28, bounds.size.height * 0.32)
+            VStack(spacing: 4) {
+              value(card, size: size)
+              caption(card)
+              graphic(card)
+              if let period = card.period { Text(period).font(.caption2).foregroundStyle(.secondary) }
+            }.frame(width: bounds.size.width, height: bounds.size.height)
+          }
         }
       } else {
         Text("One").font(.headline)
         Text("One에서 위젯 선택").font(.caption)
       }
-    }.lineLimit(1).privacySensitive().containerBackground(.background, for: .widget)
+    }.lineLimit(1).privacySensitive().widgetURL(entry.url).containerBackground(.background, for: .widget)
   }
 
-  private func value(_ card: Card) -> some View {
-        HStack(spacing: 4) {
-          Text(card.value.formatted(.number.precision(.fractionLength(card.unit == "USD" ? 2...2 : 0...2))) + (card.unit == "%" ? "%" : "")).font(.title.bold())
-          if card.kind == "ProgressRing" && card.unit != "%" {
-            Text("/ \(card.goal.formatted())").font(.headline)
-          }
-          if card.unit != "%" { Text(card.unit).font(.caption) }
-        }.minimumScaleFactor(0.5)
+  private func caption(_ card: Card) -> some View {
+    Text(card.title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+      .minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+  }
+
+  private func value(_ card: Card, size: CGFloat) -> some View {
+    HStack(alignment: .firstTextBaseline, spacing: 4) {
+      Text(card.value.formatted(.number.precision(.fractionLength(card.unit == "USD" ? 2...2 : 0...2))) + (card.unit == "%" ? "%" : ""))
+        .font(.system(size: size, weight: .bold))
+      if card.kind == "ProgressRing" && card.unit != "%" {
+        Text("/ \(card.goal.formatted())").font(.system(size: size * 0.55, weight: .medium))
+      }
+      if card.unit != "%" { Text(card.unit).font(.system(size: size * 0.45)) }
+    }.minimumScaleFactor(0.45)
   }
 
   private func graphic(_ card: Card) -> some View {

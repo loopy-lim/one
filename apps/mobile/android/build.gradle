@@ -23,6 +23,12 @@ apply plugin: "com.facebook.react.rootproject"
 subprojects { sub ->
     if (sub.name == 'unikit-jsi') {
         sub.afterEvaluate {
+            if (rootProject.findProperty('oneCompactApk')?.toBoolean()) {
+                sub.android.defaultConfig.externalNativeBuild.cmake.arguments.addAll([
+                    '-DCMAKE_SHARED_LINKER_FLAGS=-Wl,--exclude-libs,libone_core.a',
+                    '-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-Oz -g -DNDEBUG -fvisibility-inlines-hidden'
+                ])
+            }
             sub.android.defaultConfig.ndk.abiFilters.clear()
             sub.android.defaultConfig.ndk.abiFilters.addAll(
                 (rootProject.findProperty('reactNativeArchitectures') ?: 'arm64-v8a,x86_64').split(',') as List

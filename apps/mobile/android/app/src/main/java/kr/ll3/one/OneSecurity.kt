@@ -28,7 +28,7 @@ import javax.crypto.spec.GCMParameterSpec
 class OneSecurity(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "OneSecurity"
 
-  private companion object {
+  companion object {
     val workers = Executors.newFixedThreadPool(3)
     val http = OkHttpClient.Builder()
       .followRedirects(false).followSslRedirects(false)
@@ -44,9 +44,7 @@ class OneSecurity(context: ReactApplicationContext) : ReactContextBaseJavaModule
           return addresses
         }
       }).build()
-    const val alias = "kr.ll3.one.credentials.v1"
-
-    @Synchronized fun key(create: Boolean): SecretKey {
+    @Synchronized internal fun key(create: Boolean, alias: String = "kr.ll3.one.credentials.v1"): SecretKey {
       val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
       (store.getKey(alias, null) as? SecretKey)?.let { return it }
       check(create)

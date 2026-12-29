@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.os.Bundle
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -15,6 +17,8 @@ import android.view.View
 import android.net.Uri
 import android.widget.RemoteViews
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.workDataOf
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.facebook.react.BaseReactPackage
@@ -29,6 +33,7 @@ import java.util.concurrent.TimeUnit
 import org.json.JSONObject
 
 private const val WORK = "one.widget.refresh"
+private const val LOG = "kr.ll3.one.WIDGET_LOG"
 private const val PINNED = "kr.ll3.one.WIDGET_PINNED"
 private fun Context.cards() = getSharedPreferences("one.widget", Context.MODE_PRIVATE)
 private fun Context.provider() = ComponentName(this, OneWidgetProvider::class.java)
@@ -36,7 +41,23 @@ private fun Context.provider() = ComponentName(this, OneWidgetProvider::class.ja
 class OneWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = render(context)
 
+  override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, slot: Int, options: Bundle) {
+    val id = bindings(context)[slot] ?: return
+    manager.updateAppWidget(slot, views(context, slot, id, context.cards().getString("card.$id", null), options))
+  }
+
   override fun onReceive(context: Context, intent: Intent) {
+    if (intent.action == LOG) {
+      val id = intent.data?.lastPathSegment ?: return
+      val slot = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
+      if (bindings(context)[slot] != id) return
+      val label = intent.data?.getQueryParameter("quick") ?: return
+      val work = OneTimeWorkRequestBuilder<WidgetWorker>()
+        .setInputData(workDataOf("widgetId" to id, "slot" to slot, "quick" to label, "tappedAt" to System.currentTimeMillis()))
+        .build()
+      WorkManager.getInstance(context).enqueue(work)
+      return
+    }
     if (intent.action != PINNED) return super.onReceive(context, intent)
     val slot = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
     val id = intent.getStringExtra("id") ?: return
@@ -100,7 +121,7 @@ class OneWidgetProvider : AppWidgetProvider() {
       for ((slot, id) in slots) {
         if (changed != null && slot !in changed) continue
         val json = id?.let { context.cards().getString("card.$it", null) }
-        manager.updateAppWidget(slot, views(context, json))
+        manager.updateAppWidget(slot, views(context, slot, id, json, manager.getAppWidgetOptions(slot)))
       }
       val work = WorkManager.getInstance(context)
       if (slots.values.all { it == null }) {
@@ -112,56 +133,131 @@ class OneWidgetProvider : AppWidgetProvider() {
       }
     }
 
-    private fun views(context: Context, json: String?): RemoteViews {
+    private fun views(context: Context, slot: Int, widgetId: String?, json: String?, options: Bundle): RemoteViews {
       val views = RemoteViews(context.packageName, R.layout.one_widget)
-      val launch = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
-      views.setOnClickPendingIntent(R.id.widget_root, launch)
-      if (json.isNullOrEmpty()) {
-        views.setTextViewText(R.id.widget_title, "One")
-        views.setTextViewText(R.id.widget_value, "One에서 위젯 선택")
-        views.setTextViewText(R.id.widget_info, "")
+      val uri = Uri.parse("kr.ll3.one://widget").buildUpon().appendPath(widgetId.orEmpty()).build()
+      val open = Intent(Intent.ACTION_VIEW, uri, context, MainActivity::class.java)
+      views.setOnClickPendingIntent(R.id.widget_root, PendingIntent.getActivity(context, slot, open, PendingIntent.FLAG_IMMUTABLE))
+      val card = json?.takeIf { it.isNotEmpty() }?.let { JSONObject(it) }
+      val design = card?.optJSONObject("canvas")
+      val color = Color.parseColor(design?.getString("background") ?: "#14203A")
+      val backdrop = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
+      Canvas(backdrop).drawRoundRect(0f, 0f, 320f, 320f, 32f, 32f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+      views.setImageViewBitmap(R.id.widget_background, backdrop)
+      val quick = card?.optString("quick").orEmpty()
+      val title = card?.optString("title").orEmpty()
+      val layers = design?.optJSONArray("layers")
+      val named = layers != null && (0 until layers.length()).any { layers.getJSONObject(it).optString("text") == title }
+      val needsName = !named && (design != null || card?.has("layout") == true)
+      val caption = needsName && quick.isEmpty()
+      views.setViewVisibility(R.id.widget_caption, if (caption) View.VISIBLE else View.GONE)
+      if (caption) {
+        views.setTextViewText(R.id.widget_caption, title)
+        views.setTextColor(R.id.widget_caption, if (Color.luminance(color) > 0.4) Color.BLACK else Color.WHITE)
+      }
+      views.setViewVisibility(R.id.widget_log, if (quick.isEmpty()) View.GONE else View.VISIBLE)
+      if (quick.isNotEmpty()) {
+        val log = Intent(context, OneWidgetProvider::class.java).setAction(LOG)
+          .setData(uri.buildUpon().appendQueryParameter("quick", quick).build())
+          .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, slot)
+        views.setTextViewText(R.id.widget_log, if (needsName) "$quick · $title" else quick)
+        views.setOnClickPendingIntent(R.id.widget_log, PendingIntent.getBroadcast(context, slot, log, PendingIntent.FLAG_IMMUTABLE))
+      }
+      views.setViewVisibility(R.id.widget_value, if (card == null) View.VISIBLE else View.GONE)
+      views.setViewVisibility(R.id.widget_chart, if (card == null) View.GONE else View.VISIBLE)
+      if (card == null) {
         views.setImageViewBitmap(R.id.widget_chart, null)
       } else {
-        val card = JSONObject(json)
+        val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+        val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+        val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+        val size = WidgetSize.content(width.takeIf { it > 0 } ?: 160, height.takeIf { it > 0 } ?: 140,
+          context.resources.displayMetrics.density, quick.isNotEmpty(), caption)
         val format = NumberFormat.getNumberInstance().apply {
           maximumFractionDigits = 2
           if (card.getString("unit") == "USD") minimumFractionDigits = 2
         }
         val value = format.format(card.getDouble("value"))
         val goal = if (card.getString("kind") == "ProgressRing") " / ${format.format(card.getDouble("goal"))}" else ""
-        views.setTextViewText(R.id.widget_title, card.getString("title"))
         val unit = card.getString("unit")
         val label = if (unit == "%") "$value%" else "$value$goal $unit"
-        val design = card.optJSONObject("canvas")
-        val custom = card.has("layout") || design != null
-        for (id in listOf(R.id.widget_value, R.id.widget_info)) views.setViewVisibility(id, if (custom) View.GONE else View.VISIBLE)
-        views.setTextViewText(R.id.widget_value, label)
-        views.setTextViewText(R.id.widget_info, card.optString("period"))
+        val metrics = card.optJSONArray("metrics")
+        val readings = if (metrics == null) listOf(card.getString("title") to label) else
+          List(metrics.length()) { index ->
+            val cell = metrics.getJSONObject(index)
+            val suffix = cell.getString("unit")
+            cell.getString("label") to (cell.getString("amount") + if (suffix == "%") "%" else " $suffix")
+          }
         views.setImageViewBitmap(R.id.widget_chart, when {
-          design != null -> drawDesign(design)
-          custom -> grid(card, label)
-          else -> chart(card)
+          design != null -> drawDesign(design, size)
+          card.has("layout") -> grid(card, label, size)
+          else -> readingsBitmap(size, readings, card)
         })
-        views.setContentDescription(R.id.widget_chart, label)
+        views.setContentDescription(R.id.widget_chart, readings.joinToString(", ") { "${it.first} ${it.second}" } + ", " + card.optString("period"))
       }
       return views
     }
 
-    private fun drawDesign(design: JSONObject): Bitmap {
-      val bitmap = Bitmap.createBitmap(720, 400, Bitmap.Config.ARGB_8888)
+    private fun readingsBitmap(size: WidgetSize, readings: List<Pair<String, String>>, card: JSONObject): Bitmap {
+      val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
       val canvas = Canvas(bitmap)
-      canvas.scale(2f, 2f)
+      val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { textAlign = Paint.Align.CENTER }
+      val columns = size.columns(readings.size)
+      val rows = (readings.size + columns - 1) / columns
+      val single = readings.size == 1
+      val wide = single && size.width > size.height * 1.7f
+      val footer = minOf(size.height * 0.14f, size.width * 0.11f)
+      val contentHeight = size.height - footer
+      val w = size.width.toFloat() / columns * (if (wide) 0.55f else 1f)
+      val h = contentHeight / rows * (if (single && !wide) 0.57f else 1f)
+      readings.forEachIndexed { index, (name, value) ->
+        val x = (index % columns + 0.5f) * w
+        val top = index / columns * h
+        fun line(text: String, center: Float, fontSize: Float, bold: Boolean) {
+          paint.color = if (bold) Color.WHITE else Color.rgb(180, 201, 240)
+          paint.isFakeBoldText = bold
+          paint.textSize = fontSize
+          paint.textSize *= minOf(1f, w * 0.90f / maxOf(1f, paint.measureText(text)))
+          canvas.drawText(text, x, top + h * center - (paint.ascent() + paint.descent()) / 2, paint)
+        }
+        line(value.trim(), 0.37f, minOf(w * 0.29f, h * 0.46f), true)
+        line(name, 0.74f, minOf(w * 0.147f, h * 0.21f), false)
+      }
+      val period = card.optString("period")
+      paint.color = Color.rgb(155, 177, 215)
+      paint.isFakeBoldText = false
+      paint.textSize = footer * 0.72f
+      paint.textSize *= minOf(1f, size.width * 0.9f / maxOf(1f, paint.measureText(period)))
+      canvas.drawText(period, size.width / 2f, contentHeight + footer/2 - (paint.ascent() + paint.descent()) / 2, paint)
+      if (single) {
+        val left = if (wide) w else 0f
+        val top = if (wide) 0f else h
+        val area = RectF(left, top, size.width.toFloat(), contentHeight)
+        val ring = card.getString("kind") == "ProgressRing"
+        val side = minOf(area.width(), area.height()) * 0.86f
+        val bounds = if (ring) RectF(area.centerX()-side/2, area.centerY()-side/2, area.centerX()+side/2, area.centerY()+side/2)
+          else area.apply { inset(width()*0.07f, height()*0.14f) }
+        val src = if (ring) android.graphics.Rect(120, 0, 216, 96) else null
+        canvas.drawBitmap(chart(card), src, bounds, paint)
+      }
+      return bitmap
+    }
+
+    private fun drawDesign(design: JSONObject, size: WidgetSize): Bitmap {
+      val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
+      val canvas = Canvas(bitmap)
+      val sx = size.width / 360f
+      val sy = size.height / 200f
+      val scale = minOf(sx, sy)
       val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-      paint.color = Color.parseColor(design.getString("background"))
-      canvas.drawRoundRect(0f, 0f, 360f, 200f, 16f, 16f, paint)
       val layers = design.getJSONArray("layers")
       for (i in 0 until layers.length()) {
         val l = layers.getJSONObject(i)
-        val x = l.getDouble("x").toFloat()
-        val y = l.getDouble("y").toFloat()
-        val w = l.getDouble("w").toFloat()
-        val h = l.getDouble("h").toFloat()
-        val radius = l.optDouble("radius", 0.0).toFloat()
+        val x = l.getDouble("x").toFloat() * sx
+        val y = l.getDouble("y").toFloat() * sy
+        val w = l.getDouble("w").toFloat() * sx
+        val h = l.getDouble("h").toFloat() * sy
+        val radius = l.optDouble("radius", 0.0).toFloat() * scale
         paint.color = Color.parseColor(l.getString("color"))
         paint.style = Paint.Style.FILL
         canvas.save()
@@ -182,7 +278,7 @@ class OneWidgetProvider : AppWidgetProvider() {
           "bars", "line" -> {
             val points = l.getJSONArray("points")
             val step = w / maxOf(1, points.length())
-            paint.strokeWidth = 2.6f
+            paint.strokeWidth = 2.6f * scale
             for (j in 0 until points.length()) {
               val v = points.getDouble(j).toFloat()
               if (l.getString("kind") == "bars") {
@@ -197,7 +293,8 @@ class OneWidgetProvider : AppWidgetProvider() {
           else -> {
             val text = l.getString("text")
             paint.isFakeBoldText = l.optBoolean("bold")
-            paint.textSize = l.getDouble("size").toFloat()
+            val maxSize = if (l.getString("kind") == "value" && sx > sy) h * 0.96f else h * 0.81f
+            paint.textSize = minOf(maxSize, l.getDouble("size").toFloat() * maxOf(sx, sy))
             paint.textSize *= minOf(1f, w / maxOf(1f,paint.measureText(text)))
             val left = if (l.getString("kind") == "delta") x + (w - paint.measureText(text)) / 2 else x
             canvas.drawText(text, left, y + h/2 - (paint.ascent()+paint.descent())/2, paint)
@@ -208,23 +305,25 @@ class OneWidgetProvider : AppWidgetProvider() {
       return bitmap
     }
 
-    private fun grid(card: JSONObject, value: String): Bitmap {
+    private fun grid(card: JSONObject, value: String, size: WidgetSize): Bitmap {
       val rows = card.getJSONArray("layout")
-      val bitmap = Bitmap.createBitmap(600, 300, Bitmap.Config.ARGB_8888)
+      val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
       val canvas = Canvas(bitmap)
+      val scale = minOf(size.width / 600f, size.height / 300f)
+      canvas.scale(scale, scale)
       val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         color = Color.WHITE
         textAlign = Paint.Align.CENTER
       }
       val graphic = chart(card)
-      val height = 300f / rows.length()
+      val height = size.height / scale / rows.length()
       for (i in 0 until rows.length()) {
         val row = rows.getJSONArray(i)
         val cells = List(row.length()) { row.getJSONObject(it) }
         val total = cells.sumOf { it.getInt("weight") }
         var x = 0f
         for (cell in cells) {
-          val width = 600f * cell.getInt("weight") / total
+          val width = size.width / scale * cell.getInt("weight") / total
           val cx = x + width / 2
           val cy = (i + 0.5f) * height
           val kind = cell.getString("kind")
@@ -358,10 +457,11 @@ class OneWidgetPackage : BaseReactPackage() {
     when (name) {
       "OneWidget" -> OneWidgetModule(reactContext)
       "OneSecurity" -> OneSecurity(reactContext)
+      "OneCodex" -> OneCodex(reactContext)
       else -> null
     }
 
   override fun getReactModuleInfoProvider() = ReactModuleInfoProvider {
-    listOf("OneWidget", "OneSecurity").associateWith { ReactModuleInfo(it, it, false, false, false, false) }
+    listOf("OneWidget", "OneSecurity", "OneCodex").associateWith { ReactModuleInfo(it, it, false, false, false, false) }
   }
 }

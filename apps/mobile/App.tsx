@@ -1,9 +1,17 @@
 import { useMemo, useState } from "react";
-import { BackHandler, Linking, NativeModules, Share, StatusBar, useColorScheme } from "react-native";
+import {
+  BackHandler,
+  KeyboardAvoidingView,
+  Linking,
+  NativeModules,
+  Share,
+  StatusBar,
+  useColorScheme,
+} from "react-native";
 import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { UnikitColorScheme } from "@unikit-bridge/ui";
 import { View } from "@unikit-bridge/ui/primitives";
-import { browserOAuth } from './browserOAuth';
+import { browserOAuth } from "./browserOAuth";
 import { OneApp } from "@one/app-ui";
 import { createReactNativeOneClient } from "@one/core-client/react-native";
 import { healthConnectConnector } from "./health/healthConnect";
@@ -17,7 +25,10 @@ function subscribeBack(handler: () => boolean) {
 }
 
 function MobileShell() {
-  const client = useMemo(() => Object.assign(createReactNativeOneClient(NativeModules.OneSecurity),{browserOAuth}), []);
+  const client = useMemo(
+    () => Object.assign(createReactNativeOneClient(NativeModules.OneSecurity), { browserOAuth }),
+    [],
+  );
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const systemScheme = useColorScheme();
@@ -35,20 +46,23 @@ function MobileShell() {
       }}
     >
       <StatusBar barStyle={scheme === "dark" ? "light-content" : "dark-content"} />
-      <OneApp
-        client={client}
-        platformKind="mobile"
-        subscribeBack={subscribeBack}
-        screenFrame={ScreenFrame}
-        reducedMotion={reducedMotion}
-        homeWidget={homeWidget}
-        openVerification={(url)=>Linking.openURL(url)}
-        sharePrompt={(message) => Share.share({ message })}
-        defaultColorScheme={initialScheme}
-        onColorSchemeChange={setScheme}
-        healthConnect={healthConnectConnector}
-        githubClientId={githubClientId}
-      />
+      <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+        <OneApp
+          client={client}
+          platformKind="mobile"
+          codex={NativeModules.OneCodex}
+          subscribeBack={subscribeBack}
+          screenFrame={ScreenFrame}
+          reducedMotion={reducedMotion}
+          homeWidget={homeWidget}
+          openVerification={(url) => Linking.openURL(url)}
+          sharePrompt={(message) => Share.share({ message })}
+          defaultColorScheme={initialScheme}
+          onColorSchemeChange={setScheme}
+          healthConnect={healthConnectConnector}
+          githubClientId={githubClientId}
+        />
+      </KeyboardAvoidingView>
     </View>
   );
 }

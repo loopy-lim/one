@@ -22,9 +22,22 @@ class WidgetWorker(context: Context, params: WorkerParameters) : Worker(context,
     }
   }
 
-  private fun failed(): Result = if (runAttemptCount < 3) Result.retry() else Result.failure()
+  private val widgetId = inputData.getString("widgetId")
+
+  private fun failed(): Result {
+    if (widgetId == null) return if (runAttemptCount < 3) Result.retry() else Result.failure()
+    UiThreadUtil.runOnUiThread {
+      android.widget.Toast.makeText(applicationContext, "보드에서 오늘 기록을 확인해 주세요.", android.widget.Toast.LENGTH_SHORT).show()
+    }
+    return Result.failure()
+  }
 
   override fun doWork(): Result {
+    if (widgetId != null) {
+      val slot = inputData.getInt("slot", -1)
+      val elapsed = System.currentTimeMillis() - inputData.getLong("tappedAt", 0)
+      if (runAttemptCount != 0 || elapsed !in 0L..60000L || OneWidgetProvider.bindings(applicationContext)[slot] != widgetId) return failed()
+    }
     val host = (applicationContext as MainApplication).reactHost
     val startup = host.start()
     if (!startup.waitForCompletion(30, TimeUnit.SECONDS) || startup.isFaulted()) return failed()
@@ -36,7 +49,14 @@ class WidgetWorker(context: Context, params: WorkerParameters) : Worker(context,
     try {
       UiThreadUtil.runOnUiThread {
         if (!isStopped && pending.containsKey(runId)) {
-          val data = Arguments.createMap().apply { putString("runId", runId) }
+          val data = Arguments.createMap().apply {
+            putString("runId", runId)
+            if (widgetId != null) {
+              putString("widgetId", widgetId)
+              putString("quick", inputData.getString("quick"))
+              putDouble("tappedAt", inputData.getLong("tappedAt", 0).toDouble())
+            }
+          }
           tasks.startTask(HeadlessJsTaskConfig("OneRefresh", data, 35000, true))
         }
       }

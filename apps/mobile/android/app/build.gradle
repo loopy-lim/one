@@ -2,7 +2,10 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+def compactApk = providers.gradleProperty("oneCompactApk").map { it.toBoolean() }.getOrElse(false)
+
 react {
+    enableBundleCompression = compactApk
     root = file("../../")
     reactNativeDir = file("../../../../node_modules/react-native")
     codegenDir = file("../../../../node_modules/@react-native/codegen")
@@ -16,6 +19,9 @@ android {
     buildToolsVersion rootProject.ext.buildToolsVersion
     compileSdk { version = release(37) { minorApiLevel = 1 } }
 
+    if (compactApk) {
+        packagingOptions.jniLibs.useLegacyPackaging = true
+    }
     namespace "kr.ll3.one"
     defaultConfig {
         ndk {
@@ -54,14 +60,16 @@ android {
                 throw new GradleException("ONE_UPLOAD_STORE_FILE is required when ONE_REQUIRE_RELEASE_SIGNING=true")
             }
             signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
-            minifyEnabled hasReleaseSigning
-            shrinkResources hasReleaseSigning
+            minifyEnabled hasReleaseSigning || compactApk
+            shrinkResources hasReleaseSigning || compactApk
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
         }
     }
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20250517")
     implementation project(":unikit-jsi")
     implementation("com.facebook.react:react-android")
     if (hermesEnabled.toBoolean()) {
