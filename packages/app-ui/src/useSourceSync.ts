@@ -80,17 +80,25 @@ export function useSourceSync(
     const snapshot = latest.current.snapshot;
     if (!snapshot) return;
     let active = true;
-    void (async () => {
-      for (const [key, record] of Object.entries(snapshot.apiConnections)) {
+    async function refreshDue() {
+      const current = latest.current.snapshot;
+      if (!current) return;
+      for (const [key, record] of Object.entries(current.apiConnections)) {
         if (!active) return;
         try {
           if (!due(record)) continue;
-          const updated = await refreshApi(latest.current.client, snapshot, key);
+          const updated = await refreshApi(latest.current.client, current, key);
           if (active) latest.current.setSnapshot(updated);
         } catch {
           if (active) toast.error("API 갱신에 실패해 마지막 기록을 유지합니다.");
         }
       }
+    }
+    const timer = setInterval(() => {
+      if (!busy.current && !latest.current.busy) void refreshDue();
+    }, 300_000);
+    void (async () => {
+      await refreshDue();
       for (const item of snapshot.sourceSettings) {
         if (!active) return;
         if (!item.realData || !item.autoSync) continue;
@@ -104,6 +112,7 @@ export function useSourceSync(
     })();
     return () => {
       active = false;
+      clearInterval(timer);
     };
   }, [loaded, healthConnect]);
 

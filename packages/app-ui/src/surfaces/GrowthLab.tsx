@@ -2,7 +2,6 @@ import { useState } from "react";
 import type { AppSnapshot, CompilerPayload } from "@one/core-client/contract";
 import {
   Badge,
-  Button,
   Card,
   CardContent,
   CardDescription,
@@ -13,7 +12,6 @@ import {
   type UnikitColorScheme,
 } from "@unikit-bridge/ui";
 import {
-  ArrowLeftIcon,
   ChevronRightIcon,
   ChevronUpIcon,
   ChevronDownIcon,
@@ -24,12 +22,8 @@ import {
 import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
 import { measurement } from "@one/core-client/metricDisplay";
 import type { HealthConnectConnector } from "@one/core-client/sources";
-import {
-  resolveChartPalette,
-  SIGNAL_MODE_OPTIONS,
-  signalModeLabel,
-  useChartPalette,
-} from "../primitives/palette";
+import { resolveChartPalette, SIGNAL_MODE_OPTIONS, signalModeLabel } from "../primitives/palette";
+import { OneIcon, type IconName } from "../primitives/OneIcon";
 import type { Engine } from "../useEngine";
 import type { CompilerController } from "../useCompiler";
 import type { SourceSyncController } from "../useSourceSync";
@@ -40,6 +34,25 @@ import { SourceRow } from "./SourceConnect";
 import { ApiConnections } from "./ApiPermission";
 import { Security, securityEntries } from "./Security";
 import { UsageSource } from "./UsageSource";
+import { ConnectedWidget } from "./ConnectedWidget";
+import { Button, Input } from "../primitives/Controls";
+import { Reveal } from "../primitives/Reveal";
+import { matchesSetting } from "./setup";
+import { CodexConnection, useCodex } from "./CodexConnection";
+
+const settingsIcons: Record<string, IconName> = {
+  codex: "chat",
+  ai: "lab",
+  daily: "habit",
+  usage: "usage",
+  github: "github",
+  healthkit: "health",
+  health_connect: "health",
+  security: "security",
+  appearance: "appearance",
+  rules: "rules",
+  advanced: "advanced",
+};
 
 const sourceDefs = [
   ["github", "GitHub", "커밋과 병합된 PR"],
@@ -60,7 +73,7 @@ const themeOptions: ReadonlyArray<readonly [UnikitColorScheme, string, string]> 
 ];
 
 function AppearanceCard({ engine, signalMode }: { engine: Engine; signalMode: string }) {
-  const { client, busy, mutate } = engine;
+  const { client, busy } = engine;
   const { colorScheme, setColorScheme } = useUnikitTheme();
   const activeScheme: UnikitColorScheme = colorScheme === "dark" ? "dark" : "light";
 
@@ -69,9 +82,6 @@ function AppearanceCard({ engine, signalMode }: { engine: Engine; signalMode: st
       <Card className="border-border bg-card py-5">
         <CardHeader>
           <CardTitle className="text-base">화면 테마</CardTitle>
-          <CardDescription>
-            앱 전체의 밝기를 선택합니다. 선택한 테마는 이 기기에 저장됩니다.
-          </CardDescription>
         </CardHeader>
         <CardContent className="flex-row flex-wrap gap-2">
           {themeOptions.map(([scheme, label, desc]) => {
@@ -95,9 +105,6 @@ function AppearanceCard({ engine, signalMode }: { engine: Engine; signalMode: st
       <Card className="border-border bg-card py-5">
         <CardHeader>
           <CardTitle className="text-base">기본 차트 색상</CardTitle>
-          <CardDescription>
-            그래프와 링의 강조 색상을 고릅니다. 선택한 색상은 이 기기에 저장됩니다.
-          </CardDescription>
         </CardHeader>
         <CardContent className="flex-row flex-wrap gap-2">
           {SIGNAL_MODE_OPTIONS.map(({ mode, label }) => {
@@ -111,9 +118,7 @@ function AppearanceCard({ engine, signalMode }: { engine: Engine; signalMode: st
                 accessibilityLabel={`${label} 차트 색상`}
                 aria-pressed={signalMode === mode}
                 disabled={busy}
-                onPress={() =>
-                  mutate(() => client.setSignalMode({ mode }), "차트 포인트 색상을 저장했습니다.")
-                }
+                onPress={() => engine.run(() => client.setSignalMode({ mode }), engine.setSnapshot)}
               >
                 <ChartSurface width={10} height={10}>
                   <ChartCircle cx={5} cy={5} r={4.5} fill={swatch} />
@@ -129,8 +134,9 @@ function AppearanceCard({ engine, signalMode }: { engine: Engine; signalMode: st
 }
 
 export function GrowthLab({
-  isDesktop,
   page,
+  request,
+  go,
   open,
   snapshot,
   engine,
@@ -138,9 +144,11 @@ export function GrowthLab({
   sourceSync,
   healthConnect,
   githubClientId,
+  openVerification,
 }: {
-  isDesktop: boolean;
   page?: string;
+  request?: string;
+  go: (tab: string, id?: string) => void;
   open: (page?: string) => void;
   snapshot: AppSnapshot;
   engine: Engine;
@@ -148,12 +156,17 @@ export function GrowthLab({
   sourceSync: SourceSyncController;
   healthConnect?: HealthConnectConnector;
   githubClientId?: string;
+  openVerification?: (url: string) => Promise<unknown>;
 }) {
   const { client, busy, mutate } = engine;
-  const palette = useChartPalette();
+  const [search, setSearch] = useState("");
+  const [wide, setWide] = useState(false);
+  const [showSources, setShowSources] = useState(false);
+  const login = useCodex();
   const { colorScheme } = useUnikitTheme();
   const [loaded, setLoaded] = useState<{ at: AppSnapshot; payload: CompilerPayload }>();
   const [showTools, setShowTools] = useState(false);
+  const [failedSource, setFailedSource] = useState<string>();
   const [result, setResult] = useState<string>();
   const payload = loaded?.at === snapshot ? loaded.payload : undefined;
   const github = snapshot.sources.some((m) => m.source === "github" && m.connected);
@@ -185,11 +198,31 @@ export function GrowthLab({
   ).size;
   const groups = [
     {
-      title: "AI 디자인",
+      title: "AI 연결",
       rows: [
+        ...(login
+          ? [
+              {
+                id: "codex",
+                name: "ChatGPT",
+                hint: "Codex 코덱스 로그인 계정 연결 모델 선택",
+                state:
+                  login.status === "ready"
+                    ? login.model
+                    : login.status === "pending"
+                      ? "승인 대기"
+                      : login.status === "off"
+                        ? "로그인"
+                        : login.status === "loading"
+                          ? "확인 중"
+                          : "확인 필요",
+                active: login.status === "ready",
+              },
+            ]
+          : []),
         {
           id: "ai",
-          name: "AI 연결",
+          name: "베타 AI 및 서버",
           hint: compiler.state?.ready
             ? `${
                 compiler.state.settings.mode === "managed"
@@ -198,39 +231,55 @@ export function GrowthLab({
                     ? "클라우드 API"
                     : "개인 서버"
               } · ${compiler.state.settings.model}`
-            : "미연결 · 기기 프리셋 사용 중",
-          state: compiler.state?.ready ? "연결됨" : "연결하기",
+            : "무료 베타 개인 서버 클라우드 API",
+          state: compiler.state?.ready ? "연결됨" : "",
           active: Boolean(compiler.state?.ready),
         },
       ],
     },
     {
       title: "데이터 연결",
-      rows: sources
-        .filter(
-          ([id]) =>
-            id !== "healthkit" ||
-            !healthConnect ||
-            snapshot.sources.some((s) => s.source === id && s.connected),
-        )
-        .map(([id, name, hint]) => {
-          const setting = snapshot.sourceSettings.find((s) => s.source === id);
-          const linked = snapshot.sources.some((s) => s.source === id && s.connected);
-          const state = !linked
-            ? id === "healthkit" || (id === "health_connect" && !healthConnect)
-              ? "샘플만 가능"
-              : "연결하기"
-            : id === "daily"
-              ? "사용 중"
-              : !setting?.realData
-                ? "샘플"
-                : id === "usage"
-                  ? setting.token
-                    ? "OpenRouter"
-                    : "직접 입력"
-                  : "연결됨";
-          return { id, name, hint, state, active: linked };
-        }),
+      collapsible: true,
+      rows: [
+        ...sources
+          .filter(
+            ([id]) =>
+              id !== "healthkit" ||
+              !healthConnect ||
+              snapshot.sources.some((s) => s.source === id && s.connected),
+          )
+          .map(([id, name, hint]) => {
+            const setting = snapshot.sourceSettings.find((s) => s.source === id);
+            const linked = snapshot.sources.some((s) => s.source === id && s.connected);
+            const state = !linked
+              ? id === "healthkit" || (id === "health_connect" && !healthConnect)
+                ? "샘플만 가능"
+                : id === "github" && githubClientId
+                  ? "로그인"
+                  : ""
+              : id === "daily"
+                ? "사용 중"
+                : !setting?.realData
+                  ? "샘플"
+                  : id === "usage"
+                    ? setting.token
+                      ? "OpenRouter"
+                      : "직접 입력"
+                    : "연결됨";
+            return {
+              id,
+              name,
+              hint:
+                id === "github" && !setting?.realData
+                  ? githubClientId
+                    ? "로그인 또는 사용자명으로 연결"
+                    : "사용자명으로 공개 저장소 연결"
+                  : hint,
+              state,
+              active: linked,
+            };
+          }),
+      ],
     },
     {
       title: "환경설정",
@@ -239,21 +288,21 @@ export function GrowthLab({
           id: "security",
           name: "보안",
           hint: "API 키와 로그인 인증 관리",
-          state: savedCount ? `인증 ${savedCount}개` : "등록하기",
+          state: savedCount ? `인증 ${savedCount}개` : "",
           active: undefined,
         },
         {
           id: "appearance",
           name: "화면",
-          hint: "라이트·다크 테마와 차트 포인트 색상",
-          state: `${colorScheme === "dark" ? "다크" : "라이트"} · ${signalModeLabel(snapshot.signalMode)}`,
+          hint: `라이트·다크 테마와 차트 포인트 색상 ${signalModeLabel(snapshot.signalMode)}`,
+          state: colorScheme === "dark" ? "다크" : "라이트",
           active: undefined,
         },
         {
           id: "rules",
           name: "목표와 예외",
           hint: "저장된 목표값과 예외 기록 규칙",
-          state: `${snapshot.policies.length}개`,
+          state: snapshot.policies.length ? `${snapshot.policies.length}개` : "",
           active: undefined,
         },
         {
@@ -268,63 +317,121 @@ export function GrowthLab({
   ];
 
   if (!page) {
+    const results = groups
+      .map((group) => ({ ...group, rows: group.rows.filter((row) => matchesSetting(search, row)) }))
+      .filter((group) => group.rows.length);
+    const split = wide && results.length > 1;
+    const columns = split ? [results.slice(0, -1), results.slice(-1)] : [results];
     return (
-      <View className="w-full max-w-2xl self-center gap-6">
-        {groups.map((group) => (
-          <View key={group.title} className="gap-2">
-            <Text className="px-1 text-xs font-semibold text-muted-foreground">{group.title}</Text>
-            <View className="overflow-hidden rounded-2xl border border-border bg-card">
-              {group.rows.map(({ id, name, hint, state, active }, i) => (
-                <View key={id}>
-                  {i > 0 && <Separator />}
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={`${name} ${state}`}
-                    onPress={() => open(id)}
-                    className="flex-row items-center gap-3 px-5 py-4"
-                  >
-                    {active !== undefined && (
-                      <ChartSurface width={8} height={8}>
-                        <ChartCircle
-                          cx={4}
-                          cy={4}
-                          r={3.5}
-                          fill={active ? palette.signal : palette.border}
-                        />
-                      </ChartSurface>
-                    )}
-                    <View className="min-w-0 flex-1 gap-0.5">
-                      <Text className="text-base font-medium text-foreground">{name}</Text>
-                      {!!hint && <Text className="text-xs text-muted-foreground">{hint}</Text>}
-                    </View>
-                    {!!state && <Text className="text-sm text-muted-foreground">{state}</Text>}
-                    <ChevronRightIcon className="size-4 text-muted-foreground" />
-                  </Pressable>
+      <View className="w-full self-center gap-4" onLayout={({ width }) => setWide(width >= 552)}>
+        <View className="flex-row items-center gap-2">
+          <Input
+            className="flex-1 rounded-xl bg-card"
+            accessibilityLabel="설정 검색"
+            placeholder="설정 검색"
+            value={search}
+            onChangeText={setSearch}
+            maxLength={100}
+          />
+          {!!search && (
+            <Button size="sm" variant="ghost" onPress={() => setSearch("")}>
+              지우기
+            </Button>
+          )}
+        </View>
+        {!results.length && (
+          <Text className="text-sm text-muted-foreground">검색 결과가 없어요.</Text>
+        )}
+        <View
+          key={split ? "wide" : "narrow"}
+          className={split ? "-mx-2 flex-row items-start" : "gap-4"}
+        >
+          {columns.map((column, index) => (
+            <View key={index} className={split ? "w-1/2 gap-4 px-2" : "gap-4"}>
+              {column.map((group) => (
+                <View key={group.title} className="gap-2">
+                  {group.collapsible && !search.trim() && !wide ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      aria-expanded={showSources}
+                      onPress={() => setShowSources(!showSources)}
+                      className="flex-row items-center gap-3 border-b border-border px-1 py-2"
+                    >
+                      <OneIcon name="usage" tone="foreground" />
+                      <View className="min-w-0 flex-1 gap-0.5">
+                        <Text className="text-base font-medium text-foreground">데이터 연결</Text>
+                        <Text className="text-xs text-muted-foreground">
+                          {showSources ? "접기" : "일상 · API · GitHub · 건강"}
+                        </Text>
+                      </View>
+                      {showSources ? (
+                        <ChevronUpIcon className="size-4 text-muted-foreground" />
+                      ) : (
+                        <ChevronDownIcon className="size-4 text-muted-foreground" />
+                      )}
+                    </Pressable>
+                  ) : (
+                    <Text className="px-1 text-xs font-semibold text-muted-foreground">
+                      {group.title}
+                    </Text>
+                  )}
+                  {(!group.collapsible || showSources || wide || !!search.trim()) && (
+                    <Reveal
+                      trigger={!!group.collapsible && showSources && !search && !wide}
+                      className="border-b border-border"
+                    >
+                      {group.rows.map(({ id, name, state, active }, i) => (
+                        <View key={id}>
+                          {i > 0 && <Separator />}
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`${name} ${state}`.trim()}
+                            onPress={() => open(id)}
+                            className="min-h-12 flex-row items-center gap-3 px-1 py-2"
+                          >
+                            <OneIcon
+                              name={settingsIcons[id] ?? "lab"}
+                              tone={active ? "signal" : "foreground"}
+                            />
+                            <Text className="min-w-0 flex-1 text-base font-medium text-foreground">
+                              {name}
+                            </Text>
+                            {!!state && (
+                              <Text className="max-w-36 text-right text-sm text-muted-foreground">
+                                {state}
+                              </Text>
+                            )}
+                            <ChevronRightIcon className="size-4 text-muted-foreground" />
+                          </Pressable>
+                        </View>
+                      ))}
+                    </Reveal>
+                  )}
                 </View>
               ))}
             </View>
-          </View>
-        ))}
+          ))}
+        </View>
       </View>
     );
   }
 
   return (
     <View className="w-full max-w-2xl self-center gap-4">
-      {isDesktop && (
-        <View className="hidden flex-row md:flex">
-          <Button size="sm" variant="ghost" onPress={() => open()}>
-            <ArrowLeftIcon className="size-4 text-foreground" />
-            설정
-          </Button>
-        </View>
-      )}
       {page === "security" && (
         <>
           <Security engine={engine} entries={credentials} open={open} />
           <ApiConnections engine={engine} />
         </>
       )}
+      {page === "codex" &&
+        (login ? (
+          <CodexConnection busy={busy} />
+        ) : (
+          <Text className="text-sm text-muted-foreground">
+            ChatGPT 로그인은 Android에서 지원합니다.
+          </Text>
+        ))}
       {page === "ai" && <CompilerSettingsCard compiler={compiler} snapshot={snapshot} />}
       {sources.some(([key]) => key === page) && (
         <Card className="border-border bg-card py-5">
@@ -346,9 +453,14 @@ export function GrowthLab({
                     snapshot={snapshot}
                     healthConnect={healthConnect}
                     githubClientId={githubClientId}
+                    openVerification={openVerification}
                     actions={{
                       syncing: sourceSync.syncing,
-                      sync: sourceSync.sync,
+                      sync: async (source) => {
+                        const result = await sourceSync.sync(source);
+                        setFailedSource(result.outcome !== "accepted" ? source : undefined);
+                        return result;
+                      },
                       connectSample: () =>
                         mutate(
                           () =>
@@ -388,14 +500,32 @@ export function GrowthLab({
           </CardContent>
         </Card>
       )}
+      {request === "selection" && (
+        <Text className="text-sm text-muted-foreground">
+          연결한 뒤 만들기로 돌아가면 작성한 요청을 다시 보낼 수 있어요.
+        </Text>
+      )}
+      {request !== "grid" &&
+        request !== "selection" &&
+        (page === "github" || page === "usage" || page === "health_connect" || page === "daily") &&
+        failedSource !== page &&
+        sourceSync.syncing !== page &&
+        snapshot.sources.some((m) => m.source === page && m.connected) && (
+          <ConnectedWidget
+            source={page}
+            request={request}
+            snapshot={snapshot}
+            engine={engine}
+            go={go}
+          />
+        )}
       {page === "advanced" && (
         <>
           <Card className="border-border bg-card py-5">
             <CardHeader>
               <CardTitle className="text-base">AI에 전달되는 요약 정보</CardTitle>
               <CardDescription>
-                AI 연결을 사용할 때에도 원본 일일 기록이나 토큰은 외부로 나가지 않습니다. 아래
-                버튼을 눌러 실제 전달되는 지표 요약을 확인할 수 있어요.
+                지표 요약에는 원본 기록과 인증 정보가 포함되지 않아요.
               </CardDescription>
             </CardHeader>
             <CardContent className="gap-3">
@@ -525,9 +655,6 @@ export function GrowthLab({
         <Card className="border-border bg-card py-5">
           <CardHeader>
             <CardTitle className="text-base">{`목표와 예외 · ${snapshot.policies.length}`}</CardTitle>
-            <CardDescription>
-              위젯에서 설정한 목표값이나 예외 사유가 이곳에 저장됩니다.
-            </CardDescription>
           </CardHeader>
           <CardContent className="gap-3">
             {snapshot.policies.length ? (
@@ -556,9 +683,7 @@ export function GrowthLab({
                 </View>
               ))
             ) : (
-              <Text className="text-xs text-muted-foreground">
-                인박스나 위젯에서 저장한 목표와 예외가 여기에 나타납니다.
-              </Text>
+              <Text className="text-xs text-muted-foreground">저장한 목표와 예외가 없어요.</Text>
             )}
           </CardContent>
         </Card>

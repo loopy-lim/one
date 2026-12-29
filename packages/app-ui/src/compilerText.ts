@@ -1,4 +1,8 @@
-import type { CompilerGrowthResult } from "@one/core-client/compiler";
+import {
+  MANAGED_AI_BASE_URL,
+  MANAGED_AI_MODEL,
+  type CompilerGrowthResult,
+} from "@one/core-client/compiler";
 import type {
   CompilerMode,
   CompilerRun,
@@ -30,16 +34,15 @@ const triggerLabels: Record<CompilerRunTrigger, string> = {
 };
 
 const modeHints: Record<CompilerMode, string> = {
-  managed:
-    "별도 API 키 없이 One 무료 베타 서버로 위젯을 디자인합니다. 원본 기록은 전송하지 않습니다.",
-  local: "휴대폰이나 개인 서버의 OpenAI 호환 주소입니다. 호스트만 적으면 /v1를 붙입니다.",
-  byok: "자기 API 키로 클라우드 모델을 사용합니다. 지표 요약이 해당 제공자로 전송됩니다.",
+  managed: "무료 베타 · 요청과 지표 요약을 One 서버에 보냅니다.",
+  local: "직접 운영하는 AI 서버용입니다. 무료 베타와는 별개예요. 주소에 /v1 자동 추가.",
+  byok: "API 키와 지표 요약을 선택한 서비스에 보냅니다.",
 };
 
 const addressPlaceholders: Record<CompilerMode, string> = {
   managed: "https://api.one.ll3.kr/v1",
-  local: "http://192.168.0.7:1234",
-  byok: "https://api.openai.com/v1",
+  local: "http://10.0.0.2:1234",
+  byok: "https://example.org",
 };
 
 function pad(value: number) {
@@ -82,6 +85,26 @@ export function compilerDraftOf(settings: {
   };
 }
 
+export function betaDraft(): CompilerDraft {
+  return {
+    mode: "managed",
+    baseUrl: MANAGED_AI_BASE_URL,
+    model: MANAGED_AI_MODEL,
+    apiKey: "",
+    autoGrow: false,
+  };
+}
+
+export function initialCompilerDraft(settings: CompilerSettings): CompilerDraft {
+  return settings.mode === "local" &&
+    !settings.baseUrl &&
+    !settings.model &&
+    !settings.apiKey &&
+    !settings.autoGrow
+    ? betaDraft()
+    : compilerDraftOf(settings);
+}
+
 export function sameCompilerDraft(a: CompilerDraft, b: CompilerDraft): boolean {
   return (
     a.mode === b.mode &&
@@ -99,7 +122,9 @@ export function describeGrowth(result: CompilerGrowthResult): {
   switch (result.outcome) {
     case "accepted":
       return {
-        title: result.retried ? "제안을 다시 인박스에 올렸습니다." : "새 제안이 인박스에 등록되었습니다.",
+        title: result.retried
+          ? "제안을 다시 인박스에 올렸습니다."
+          : "새 제안이 인박스에 등록되었습니다.",
         description: result.detail,
       };
     case "rejected":

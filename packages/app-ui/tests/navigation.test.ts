@@ -14,6 +14,17 @@ test("back restores the same board, settings and chat frames", () => {
   expect(cachedRoutes(parent).map(routeKey)).toEqual(["pinned:", "chat:", "lab:"]);
 });
 
+test("returning via the board tab keeps the focused card without treating it as another save", () => {
+  const board = navigate(initialNavigation, { surface: "pinned", selected: "reading" });
+  const chat = navigate(board, { surface: "chat" });
+  const widgets = navigate(chat, { surface: "widgets" });
+  const returned = navigate(widgets, { surface: "pinned" });
+  expect(returned.stack).toEqual(board.stack);
+  expect(cachedRoutes(returned).map(routeKey)).toContain("chat:");
+  const focused = navigate(returned, { surface: "pinned", selected: "notes" });
+  expect(focused.stack).toEqual([{ surface: "pinned", selected: "notes" }]);
+});
+
 test("hidden credential forms and applied drafts never stay in the cache", () => {
   const settings = navigate(initialNavigation, { surface: "lab" });
   const detail = navigate(settings, { surface: "lab", selected: "github" });

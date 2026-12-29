@@ -1,10 +1,13 @@
-import { useState } from "react";
+import { createContext, useContext, useState } from "react";
 import { ChartCircle, ChartPath, ChartRect, ChartSurface } from "@unikit-bridge/ui/chart";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { drawDesign, type Design } from "@one/core-client/design";
 import type { HydratedQueryResult } from "@one/core-client/contract";
 
+export const CanvasTextContext = createContext<{ allowFontScaling?: boolean }>({});
+
 export function DesignCanvas({ design, query }: { design: Design; query: HydratedQueryResult }) {
+  const canvasText = useContext(CanvasTextContext);
   const [width, setWidth] = useState(0);
   const scale = width / 360;
   const { layers, background } = drawDesign(design, query);
@@ -20,10 +23,11 @@ export function DesignCanvas({ design, query }: { design: Design; query: Hydrate
             h = l.h * scale;
           const frame = { left: l.x * scale, top: l.y * scale, width: w, height: h };
           if ("size" in l) {
-            const fontSize = l.size * scale;
+            const fontSize = Math.min(l.size * scale, h / 1.25);
             return (
               <View key={i} className="absolute justify-center overflow-hidden" style={frame}>
                 <Text
+                  {...canvasText}
                   className={l.bold ? "font-bold tracking-tight" : "font-medium"}
                   style={{
                     fontSize,

@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button, Card, CardContent, Field, FieldLabel, Input } from "@unikit-bridge/ui";
+import { Button, Input } from "../primitives/Controls";
+import { Card, CardContent, Field, FieldLabel } from "@unikit-bridge/ui";
 import { ChevronRightIcon, Pressable, Text, View } from "@unikit-bridge/ui/primitives";
 import { connections } from "@one/core-client/connections";
 import { apiScope, isProtected, unavailable } from "@one/core-client/security";
@@ -44,7 +45,7 @@ export function CredentialField({
         {...{ autoCapitalize: "none", autoCorrect: false }}
         value={stored ? "" : value}
         onChangeText={(text) => onChange(text || (optional ? "" : saved || ""))}
-        placeholder={stored ? "교체할 때만 새 키를 입력하세요" : placeholder}
+        placeholder={stored ? "교체할 새 키" : placeholder}
       />
       {!value && available && isProtected(available) && (
         <Button size="sm" variant="outline" onPress={() => onChange(available)}>
@@ -120,8 +121,7 @@ export function Security({
         )}
       </View>
       <Text className="text-sm text-muted-foreground">
-        키는 기기에서 암호화하며, 등록한 API 주소와 일치하는 연결에서만 사용할 수 있습니다.
-        등록만으로 요청을 보내지 않습니다.
+        키는 기기에 암호화해 저장하고 등록한 주소에서만 써요. 저장만으로는 전송하지 않아요.
       </Text>
       {editing && (
         <Card>
@@ -150,21 +150,21 @@ export function Security({
                   setAddress(text);
                   setSecret("");
                 }}
-                placeholder="https://api.example.com/v1"
+                placeholder="https://example.org"
               />
             </Field>
             <CredentialField
               label="API 키"
               value={secret}
               onChange={setSecret}
-              placeholder="발급받은 키를 입력하세요"
+              placeholder="발급받은 키"
             />
             {saved[scope] && (
               <Text className="text-sm text-muted-foreground">
                 기존 인증을 교체합니다. 사용 중인 인증은 연결을 먼저 해제하세요.
               </Text>
             )}
-            <View className="flex-row gap-2">
+            <View className="flex-row flex-wrap gap-2">
               <Button
                 disabled={engine.busy || !scope || !secret.trim()}
                 onPress={() => save(scope, secret)}
@@ -255,7 +255,7 @@ export function Security({
         </CardContent>
       </Card>
       <Text className="text-xs text-muted-foreground">
-        사용자 지정 주소는 해당 API를 지원하는 연결에서 사용하세요. 위젯에는 키를 전달하지 않습니다.
+        위젯에는 키를 전달하지 않아요.
       </Text>
     </View>
   );

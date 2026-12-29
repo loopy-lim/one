@@ -3,6 +3,7 @@ import type { GrowthArtifact, HydratedArtifact, HydratedQueryResult } from "@one
 import {
   boardCellClass,
   boardColumns,
+  mobileGutter,
   boardSpan,
   boardSpans,
   cardTier,
@@ -71,8 +72,12 @@ describe("card tier by measured width", () => {
 
 describe("board span", () => {
   test("two columns start at the measured board width, not at a viewport class", () => {
-    expect(boardColumns(639)).toBe(1);
-    expect(boardColumns(640)).toBe(2);
+    expect(boardColumns(567)).toBe(1);
+    expect(boardColumns(568)).toBe(2);
+    for (const width of [320, 360, 390, 412, 430, 599, 600, 720, 768, 840, 932]) {
+      const available = width - 2 * mobileGutter(width) + 16;
+      expect(boardColumns(available)).toBe(width < 600 ? 1 : 2);
+    }
     expect(boardCellClass("half", 1)).toBe("w-full p-2");
     expect(boardCellClass("half", 2)).toBe("w-1/2 p-2");
     expect(boardCellClass("full", 2)).toBe("w-full p-2");

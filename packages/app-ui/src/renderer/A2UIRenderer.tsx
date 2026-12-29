@@ -10,8 +10,11 @@ import { MetricStatCard, ProgressRing, type VisualProps } from "../primitives/me
 import { PeriodComparisonBar, TrendAgainstBaseline } from "../primitives/series";
 import { ActivityHeatmap, CorrelationScatter } from "../primitives/distribution";
 import { ActionAlertBanner } from "../primitives/ActionAlertBanner";
-import { widgetLayout } from "@one/core-client/homeWidget";
-import { designOf } from "@one/core-client/design";
+import { signalOf } from "@one/core-client/activity";
+import { metricGrid, metricPeriod, widgetLayout } from "@one/core-client/homeWidget";
+import { displayDesign } from "@one/core-client/toolDesign";
+import { dailyGoal, homeGoalDesign } from "@one/core-client/dailyGoal";
+import { DailyGoalRing } from "../primitives/DailyGoalRing";
 import { DesignCanvas } from "./DesignCanvas";
 import { LayoutGrid } from "./LayoutGrid";
 import { resolveQuery, supportsOsWidget } from "./bindings";
@@ -75,11 +78,19 @@ function RenderNode({
   }
   if (!query)
     return <Text className="text-sm text-muted-foreground">연결된 조회 결과가 없습니다.</Text>;
-  const design = node === item.artifact.view && designOf(item);
+  const design = node === item.artifact.view && displayDesign(item, query);
   if (design) return <DesignCanvas query={query} design={design} />;
   const rows = node === item.artifact.view && widgetLayout(item);
   if (rows)
     return <LayoutGrid compact={osWidget} rows={rows} query={query} component={node.component} />;
+  const goal = node === item.artifact.view && dailyGoal(item, query);
+  if (goal) {
+    return osWidget ? (
+      <DesignCanvas query={query} design={homeGoalDesign(goal)} />
+    ) : (
+      <DailyGoalRing state={goal} query={query} />
+    );
+  }
   const Component = visuals[node.component as SemanticPrimitiveId];
   return (
     <MeasuredVisual
@@ -100,8 +111,50 @@ export function A2UIRenderer({
   const wide = cardTier(width, osWidget) === "wide";
   const children = item.artifact.view.children;
   const perRow = compositeColumns(children.length, width);
+  const signal = signalOf(item);
+  const metrics = metricGrid(item);
+  if (metrics) {
+    const columns = width && width < 215 ? 1 : metrics.length === 3 && width >= 320 ? 3 : 2;
+    return (
+      <View onLayout={onLayout} className="w-full flex-row flex-wrap">
+        {metrics.map((cell, index) => (
+          <View
+            key={item.artifact.queries[index]!.id}
+            className="min-w-0 grow items-center gap-1 px-1 py-2"
+            style={{ flexBasis: `${Math.floor(100 / columns)}%` }}
+          >
+            <Text className="text-center text-2xl font-semibold text-foreground">
+              {cell.amount}
+              <Text className="text-sm font-medium text-muted-foreground">
+                {cell.unit === "%" ? "%" : ` ${cell.unit}`}
+              </Text>
+            </Text>
+            <Text className="text-xs text-muted-foreground">{cell.label}</Text>
+          </View>
+        ))}
+        <Text className="w-full pt-1 text-center text-xs text-muted-foreground">
+          {metricPeriod(item.artifact.queries[0]!.rangeDays)}
+        </Text>
+      </View>
+    );
+  }
   return (
     <View onLayout={onLayout} className={osWidget ? "gap-2" : "gap-4"}>
+      {signal && (
+        <View className="flex-row items-center gap-2">
+          <View
+            className="size-3 rounded-full border border-border"
+            style={{ backgroundColor: signal.matched ? signal.color : "transparent" }}
+          />
+          <Text
+            className={
+              signal.matched
+                ? "flex-1 text-sm font-semibold text-foreground"
+                : "flex-1 text-xs text-muted-foreground"
+            }
+          >{`${signal.matched ? "조건 충족" : signal.notify ? "앱 내 알림" : "강조"} · ${signal.label}`}</Text>
+        </View>
+      )}
       <RenderNode
         node={item.artifact.view}
         item={item}

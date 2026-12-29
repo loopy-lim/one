@@ -1,5 +1,5 @@
 export type SurfaceKey = "pinned" | "chat" | "feed" | "widgets" | "lab" | "versions";
-export type Route = { surface: SurfaceKey; selected?: string };
+export type Route = { surface: SurfaceKey; selected?: string; request?: string };
 export type Navigation = {
   stack: Route[];
   recent: Route[];
@@ -19,6 +19,8 @@ export function routeKey(route: Route) {
 export function navigate(state: Navigation, next?: Route): Navigation {
   const current = state.stack.at(-1)!;
   if (!next && state.stack.length === 1) return state;
+  const openWidget = next?.surface === "pinned" && !!next.selected;
+  if (next?.surface === "pinned" && !openWidget) next = state.stack[0]!;
   if (next && routeKey(next) === routeKey(current)) return state;
   const index = next
     ? state.stack.findIndex(
@@ -37,7 +39,7 @@ export function navigate(state: Navigation, next?: Route): Navigation {
         route.surface !== "versions" &&
         !route.selected &&
         !stack.some((entry) => entry.surface === route.surface) &&
-        !(route.surface === "chat" && next?.surface === "pinned" && next.selected),
+        !(route.surface === "chat" && openWidget),
     )
     .slice(0, 3);
   return {

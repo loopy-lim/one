@@ -7,7 +7,6 @@ import {
   AlertDescription,
   AlertTitle,
   Badge,
-  Button,
   Card,
   CardContent,
   CardDescription,
@@ -19,6 +18,7 @@ import {
   Separator,
   Skeleton,
 } from "@unikit-bridge/ui";
+import { Button } from "../primitives/Controls";
 import { ArrowLeftIcon, ArrowRightIcon, Pressable, Text, View } from "@unikit-bridge/ui/primitives";
 import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import { primitiveLabel } from "../renderer/layout";

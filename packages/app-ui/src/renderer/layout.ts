@@ -38,8 +38,14 @@ export function boardSpans(items: readonly HydratedArtifact[]) {
   return spans;
 }
 
+export function mobileGutter(width: number) {
+  if (width >= 768) return 32;
+  if (width >= 568) return 24;
+  return width > 0 && width < 350 ? 12 : 16;
+}
+
 export function boardColumns(width: number) {
-  return width >= 640 ? 2 : 1;
+  return width >= 568 ? 2 : 1;
 }
 
 export function boardCellClass(span: "half" | "full", columns: number) {

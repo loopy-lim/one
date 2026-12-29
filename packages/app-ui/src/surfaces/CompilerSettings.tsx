@@ -1,24 +1,22 @@
 import { useEffect, useState } from "react";
 import {
   Badge,
-  Button,
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
   Field,
   FieldLabel,
-  Input,
   Switch,
-  ToggleGroup,
-  ToggleGroupItem,
   toast,
 } from "@unikit-bridge/ui";
+import { Button, Input } from "../primitives/Controls";
 import { ChevronDownIcon, ChevronUpIcon, Text, View } from "@unikit-bridge/ui/primitives";
 import {
   addressPlaceholder,
+  betaDraft,
   compilerDraftOf,
+  initialCompilerDraft,
   describeRun,
   modeHint,
   sameCompilerDraft,
@@ -54,15 +52,16 @@ export function CompilerSettingsCard({
   const [message, setMessage] = useState<string>();
   const [probing, setProbing] = useState(false);
   const [advanced, setAdvanced] = useState(false);
-  const [customManagedUrl, setCustomManagedUrl] = useState(false);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
   const provider = draft?.mode === "byok" && providers.find((p) => p.baseUrl === draft.baseUrl);
   const isManaged = draft?.mode === "managed";
+  const customManaged =
+    isManaged && (draft.baseUrl !== MANAGED_AI_BASE_URL || draft.model !== MANAGED_AI_MODEL);
   const savedKey = state ? `saved:${state.settings.updatedAt}` : undefined;
 
   useEffect(() => {
     if (!state) return;
-    setDraft(compilerDraftOf(state.settings));
+    setDraft(initialCompilerDraft(state.settings));
     setMessage(undefined);
   }, [savedKey]);
 
@@ -150,7 +149,7 @@ export function CompilerSettingsCard({
     <Card className="border-border bg-card py-5">
       <CardHeader className="gap-2">
         <View className="flex-row flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base">AI 연결</CardTitle>
+          <CardTitle className="text-base">베타 AI 및 서버</CardTitle>
           <Badge variant={state?.ready ? "secondary" : "outline"}>
             {state?.ready
               ? `${
@@ -160,13 +159,9 @@ export function CompilerSettingsCard({
                       ? "클라우드"
                       : "개인 서버"
                 } · 연결됨`
-              : "미연결 · 기기 프리셋"}
+              : "꺼짐"}
           </Badge>
         </View>
-        <CardDescription>
-          연결한 AI 모델과 대화하며 위젯을 자유롭게 디자인할 수 있습니다. 연결하지 않아도 기기 내
-          프리셋으로 기본 위젯은 바로 만들 수 있어요.
-        </CardDescription>
       </CardHeader>
       <CardContent className="gap-3.5">
         {!draft && (
@@ -174,37 +169,30 @@ export function CompilerSettingsCard({
         )}
         {draft && (
           <>
-            <ToggleGroup
-              type="single"
-              variant="outline"
-              size="sm"
-              value={draft.mode}
-              onValueChange={(mode) => {
-                if (!mode || mode === draft.mode) return;
-                setMessage(undefined);
-                setCustomManagedUrl(false);
-                setDraft(
-                  mode === saved?.mode
-                    ? saved
-                    : mode === "managed"
-                      ? {
-                          mode,
-                          baseUrl: MANAGED_AI_BASE_URL,
-                          apiKey: "",
-                          model: MANAGED_AI_MODEL,
-                          autoGrow: false,
-                        }
-                      : { mode, baseUrl: "", apiKey: "", model: "", autoGrow: false },
-                );
-              }}
-              accessibilityLabel="AI 연결 방식"
-            >
+            <View className="gap-2">
               {COMPILER_MODES.map(([mode, label]) => (
-                <ToggleGroupItem key={mode} value={mode}>
+                <Button
+                  key={mode}
+                  className="min-h-11 rounded-xl"
+                  variant={draft.mode === mode ? "default" : "outline"}
+                  aria-pressed={draft.mode === mode}
+                  onPress={() => {
+                    if (!mode || mode === draft.mode) return;
+                    setMessage(undefined);
+                    setAdvanced(false);
+                    setDraft(
+                      mode === saved?.mode
+                        ? saved
+                        : mode === "managed"
+                          ? betaDraft()
+                          : { mode, baseUrl: "", apiKey: "", model: "", autoGrow: false },
+                    );
+                  }}
+                >
                   {label}
-                </ToggleGroupItem>
+                </Button>
               ))}
-            </ToggleGroup>
+            </View>
             {draft.mode === "byok" && (
               <View className="flex-row flex-wrap gap-2">
                 {providers.map((p) => (
@@ -242,30 +230,13 @@ export function CompilerSettingsCard({
               </View>
             )}
             <Text className="text-xs text-muted-foreground">
-              {provider ? `${provider.name} (${provider.baseUrl})` : modeHint(draft.mode)}
+              {provider
+                ? `${provider.name} · ${provider.baseUrl}`
+                : customManaged
+                  ? "요청과 지표 요약을 아래 서버에 보냅니다."
+                  : modeHint(draft.mode)}
             </Text>
-            {isManaged && (
-              <View className="gap-2 rounded-xl border border-border bg-muted p-3.5">
-                <View className="flex-row items-center justify-between gap-2">
-                  <Text className="text-sm font-medium text-foreground">
-                    One 무료 공개 베타 AI
-                  </Text>
-                  <Badge variant="secondary">키 불필요</Badge>
-                </View>
-                <Text className="text-xs text-muted-foreground">
-                  일일 무료 한도 내에서 대화로 위젯을 만들고 꾸밀 수 있습니다.
-                </Text>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="self-start"
-                  onPress={() => setCustomManagedUrl(!customManagedUrl)}
-                >
-                  {customManagedUrl ? "기본 베타 서버 사용" : "베타 서버 주소 직접 지정"}
-                </Button>
-              </View>
-            )}
-            {(!provider && (!isManaged || customManagedUrl)) && (
+            {!provider && (!isManaged || advanced || customManaged) && (
               <Field>
                 <FieldLabel>서버 주소</FieldLabel>
                 <Input
@@ -279,7 +250,7 @@ export function CompilerSettingsCard({
                 />
               </Field>
             )}
-            {(!isManaged || customManagedUrl) && (
+            {(!isManaged || advanced || customManaged) && (
               <Field>
                 <FieldLabel>모델 이름</FieldLabel>
                 <Input
@@ -293,7 +264,7 @@ export function CompilerSettingsCard({
                       ? "예: gpt-4.1-mini"
                       : draft.mode === "managed"
                         ? "예: one-beta"
-                        : "예: qwen2.5-7b-instruct"
+                        : "예: qwen2.5"
                   }
                 />
               </Field>
@@ -311,9 +282,7 @@ export function CompilerSettingsCard({
                 }
                 saved={saved?.baseUrl === draft.baseUrl ? saved?.apiKey : undefined}
                 onChange={(value) => set("apiKey", value)}
-                placeholder={
-                  draft.mode === "byok" ? "발급받은 API 키" : "인증이 없는 로컬 서버는 비워두세요"
-                }
+                placeholder={draft.mode === "byok" ? "발급받은 API 키" : "없으면 생략"}
               />
             )}
             <Button
@@ -322,9 +291,7 @@ export function CompilerSettingsCard({
               className="self-start"
               onPress={() => setAdvanced(!advanced)}
             >
-              {advanced
-                ? "자동 제안 설정 접기"
-                : `위젯 자동 제안 · ${draft.autoGrow ? "켜짐" : "꺼짐"}`}
+              {draft.autoGrow ? "고급 · 자동 제안 켜짐" : "고급"}
               {advanced ? (
                 <ChevronUpIcon className="size-4 text-foreground" />
               ) : (
@@ -337,11 +304,11 @@ export function CompilerSettingsCard({
                   <View className="flex-1 gap-0.5">
                     <Text className="text-sm font-medium text-foreground">위젯 자동 제안</Text>
                     <Text className="text-xs text-muted-foreground">
-                      새 기록이 쌓이면 연결된 AI에 지표 요약을 보내 인박스용 제안을 받습니다.
-                      클라우드 API 사용 시 요금이 발생할 수 있어요.
+                      기록이 쌓이면 AI에 지표 요약을 보냅니다. 클라우드 요금이 발생할 수 있어요.
                     </Text>
                   </View>
                   <Switch
+                    className="h-6 w-10 px-1"
                     accessibilityLabel="위젯 자동 제안"
                     checked={draft.autoGrow}
                     onCheckedChange={(autoGrow) => set("autoGrow", autoGrow)}
@@ -359,17 +326,22 @@ export function CompilerSettingsCard({
               </View>
             )}
             <View className="flex-row flex-wrap items-center gap-2">
-              <Button size="sm" disabled={!canSave} onPress={save}>
-                {!dirty && state?.ready ? "저장됨" : "저장"}
+              <Button className="h-11 rounded-xl" disabled={!canSave} onPress={save}>
+                {!dirty && state?.ready
+                  ? "저장됨"
+                  : isManaged && !customManaged && !state?.ready
+                    ? "무료 베타 AI 켜기"
+                    : "저장"}
               </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!idle || probing || !draft.baseUrl.trim()}
-                onPress={check}
-              >
-                {probing ? "확인 중…" : "연결 확인"}
-              </Button>
+              {(!isManaged || advanced || state?.ready) && (
+                <Button
+                  variant="outline"
+                  disabled={!idle || probing || !draft.baseUrl.trim()}
+                  onPress={check}
+                >
+                  {probing ? "확인 중…" : "연결 확인"}
+                </Button>
+              )}
             </View>
             {missingHint && <Text className="text-xs text-muted-foreground">{missingHint}</Text>}
           </>
@@ -378,9 +350,9 @@ export function CompilerSettingsCard({
           (confirmRemoval ? (
             <View className="gap-2 rounded-xl border border-border bg-muted p-3">
               <Text className="text-sm text-foreground">
-                이 기기에서 AI 서버 주소와 키를 지우고 기기 프리셋 모드로 전환할까요?
+                이 기기에서 AI 서버 주소와 키를 지울까요? ChatGPT 연결은 유지됩니다.
               </Text>
-              <View className="flex-row gap-2">
+              <View className="flex-row flex-wrap gap-2">
                 <Button
                   size="sm"
                   variant="destructive"
@@ -440,9 +412,9 @@ export function CompilerSettingsCard({
                   {issue}
                 </Text>
               )))}
-        <Text className="text-xs text-muted-foreground">
-          API 키는 암호화해 저장하며 지정한 HTTPS 서버에만 보냅니다. HTTP 서버는 키 없이 연결하세요.
-        </Text>
+        {draft && !isManaged && (
+          <Text className="text-xs text-muted-foreground">API 키는 HTTPS 서버에만 전송됩니다.</Text>
+        )}
       </CardContent>
     </Card>
   );

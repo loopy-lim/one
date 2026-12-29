@@ -64,7 +64,9 @@ export function MetricStatCard({ query, tier }: VisualProps) {
           <Text className="text-sm text-muted-foreground">{unitLabel(query.unit)}</Text>
         )}
       </View>
-      <Badge variant="secondary">{changeLabel(query)}</Badge>
+      {query.hasComparison && (query.unit === "%" || query.previousValue !== 0) && (
+        <Badge variant="secondary">{changeLabel(query)}</Badge>
+      )}
     </View>
   );
   if (wide)
@@ -102,20 +104,28 @@ export function ProgressRing({ query, tier }: VisualProps) {
       : null;
   const fraction = Math.max(0, Math.min(1, (percent ?? 0) / 100));
   const label = percent == null ? "목표 미설정" : `${remaining ? "잔여율" : "달성률"} ${percent}%`;
+  const ring = (
+    <ChartSurface width={size} height={size} accessibilityLabel={label}>
+      <ChartPath
+        d={progressArc(1, size)}
+        strokeWidth={6}
+        fill="none"
+        stroke={palette.muted}
+      />
+      {fraction > 0 && (
+        <ChartPath
+          d={progressArc(fraction, size)}
+          strokeWidth={6}
+          fill="none"
+          stroke={palette.signal}
+        />
+      )}
+    </ChartSurface>
+  );
   return (
     <View className="gap-3">
       <View className="flex-row items-center gap-4">
-        <ChartSurface width={size} height={size} accessibilityLabel={label}>
-          <ChartPath d={progressArc(1, size)} strokeWidth={6} fill="none" stroke={palette.muted} />
-          {fraction > 0 && (
-            <ChartPath
-              d={progressArc(fraction, size)}
-              strokeWidth={6}
-              fill="none"
-              stroke={palette.signal}
-            />
-          )}
-        </ChartSurface>
+        {ring}
         <View className="flex-1 gap-1">
           <Text
             className={

@@ -107,6 +107,7 @@ export function resolveChartPalette(colorScheme: UnikitColorScheme, signalMode: 
   const neutral = channelsToHsl(neutralChannels);
   return {
     signal,
+    cobalt: channelsToHsl(tokens["--chart-1"]),
     neutral,
     foreground: channelsToHsl(tokens["--foreground"]),
     muted: channelsToHsl(tokens["--muted"]),

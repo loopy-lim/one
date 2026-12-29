@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Badge, Button, Card, CardContent, Input, Switch } from "@unikit-bridge/ui";
+import { Button, Input } from "../primitives/Controls";
+import { Badge, Card, CardContent, Switch } from "@unikit-bridge/ui";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import {
   authorizeDevice,
@@ -245,6 +246,7 @@ function OAuthGrant({
                 데이터와 인증 주소가 다릅니다. 모두 공식 주소인지 확인했습니다.
               </Text>
               <Switch
+                className="h-6 w-10 px-1"
                 accessibilityLabel="데이터와 인증 주소 모두 확인"
                 checked={approved}
                 onCheckedChange={(checked) => setConfirmed(checked ? targets : undefined)}
@@ -412,6 +414,7 @@ export function ApiPermission({
         (item) => {
           if (!signal.aborted) onPreview(item, draft);
         },
+        true,
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "API를 읽지 못했습니다.");

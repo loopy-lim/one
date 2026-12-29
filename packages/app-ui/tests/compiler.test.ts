@@ -6,6 +6,7 @@ import {
   COMPILER_MODES,
   addressPlaceholder,
   compilerDraftOf,
+  initialCompilerDraft,
   describeGrowth,
   describeRun,
   formatRunTime,
@@ -58,6 +59,17 @@ describe("compiler status text", () => {
     expect(modeHint("other")).toBe("");
     expect(addressPlaceholder("other")).toBe("");
   });
+  test("the beta is only an unsaved suggestion on an empty local setup", () => {
+    const blank = { ...state.settings, baseUrl: "", model: "", autoGrow: false };
+    const initial = initialCompilerDraft(blank);
+    expect(initial).toMatchObject({ mode: "managed", autoGrow: false, apiKey: "" });
+    expect(sameCompilerDraft(initial, compilerDraftOf(blank))).toBe(false);
+    expect(blank.mode).toBe("local");
+    for (const settings of [state.settings, { ...blank, mode: "byok" }, { ...blank, baseUrl: "http://localhost" }, { ...blank, apiKey: "stored" }]) {
+      expect(initialCompilerDraft(settings)).toEqual(compilerDraftOf(settings));
+    }
+  });
+
   test("detects unsaved edits field by field", () => {
     const draft = compilerDraftOf(state.settings);
     expect(draft).toEqual({

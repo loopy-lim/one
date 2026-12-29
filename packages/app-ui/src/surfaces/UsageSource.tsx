@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Button, Field, FieldLabel, Input, Switch } from "@unikit-bridge/ui";
+import { Button, Input } from "../primitives/Controls";
+import { Field, FieldLabel, Switch } from "@unikit-bridge/ui";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { CredentialField } from "./Security";
 import type { CompilerSettings } from "@one/core-client/contract";
@@ -38,7 +39,13 @@ export function UsageSource({
   const [auto, setAuto] = useState(false);
   const busy = engine.busy || !!sync.syncing;
   const manual = editor === "manual";
-  const valid = manual ? !!cost.trim() && !!remaining.trim() : !!token.trim();
+  const decimal = (text: string) =>
+    /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text.trim()) && Number.isFinite(Number(text));
+  const invalidCost = !!cost.trim() && !decimal(cost);
+  const invalidRemaining = !!remaining.trim() && (!decimal(remaining) || Number(remaining) > 100);
+  const valid = manual
+    ? !!cost.trim() && !!remaining.trim() && !invalidCost && !invalidRemaining
+    : !!token.trim();
 
   function close() {
     setEditor(undefined);
@@ -51,13 +58,7 @@ export function UsageSource({
     const input = manual
       ? { cost: Number(cost.trim()), remaining: Number(remaining.trim()) }
       : { token, autoSync: auto };
-    if (
-      await mutate(
-        () => saveUsage(client, input),
-        "사용량을 기록했습니다. 인박스와 보드에서 확인하세요.",
-      )
-    )
-      close();
+    if (await mutate(() => saveUsage(client, input), "사용량을 기록했습니다.")) close();
   }
 
   async function disconnect() {
@@ -82,25 +83,11 @@ export function UsageSource({
         </View>
         {!editor && (
           <View className="flex-row flex-wrap gap-2">
-            {!connected && (
-              <Button
-                size="sm"
-                disabled={busy}
-                accessibilityLabel="API 사용량 샘플 연결"
-                onPress={() =>
-                  mutate(
-                    () => client.connectSource({ source: "usage", seedDays: 7 }),
-                    "사용량 샘플을 연결했습니다. 인박스에서 두 카드를 확인하세요.",
-                  )
-                }
-              >
-                샘플 연결
-              </Button>
-            )}
             {!settings?.token && (
               <Button
                 size="sm"
-                variant="outline"
+                variant={connected ? "outline" : "default"}
+                className="h-11 rounded-xl"
                 disabled={busy}
                 onPress={() => setEditor("manual")}
               >
@@ -119,13 +106,29 @@ export function UsageSource({
                 disabled={busy}
                 onPress={() => {
                   setToken(settings?.token ?? "");
-                  setAuto(settings?.token ? settings.autoSync : true);
+                  setAuto(settings?.token ? settings.autoSync : false);
                   setEditor("router");
                 }}
               >
                 {settings?.token ? "설정" : reusableKey ? "다른 키 입력" : "OpenRouter 연결"}
               </Button>
             }
+            {!connected && (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={busy}
+                accessibilityLabel="API 사용량 샘플 연결"
+                onPress={() =>
+                  mutate(
+                    () => client.connectSource({ source: "usage", seedDays: 7 }),
+                    "샘플을 연결했습니다.",
+                  )
+                }
+              >
+                샘플 연결
+              </Button>
+            )}
             {connected && (
               <Button
                 size="sm"
@@ -151,7 +154,7 @@ export function UsageSource({
             onPress={() =>
               mutate(
                 () => saveUsage(client, { token: reusableKey, autoSync: true }),
-                "자동 연결했습니다. 인박스에서 위젯을 확인하세요.",
+                "OpenRouter를 연결했습니다.",
               )
             }
           >
@@ -190,6 +193,13 @@ export function UsageSource({
                   onChangeText={setRemaining}
                 />
               </Field>
+              {(invalidCost || invalidRemaining) && (
+                <Text accessibilityRole="alert" className="text-sm text-destructive">
+                  {invalidCost
+                    ? "비용은 0 이상의 숫자로 입력하세요."
+                    : "남은 한도는 0부터 100 사이로 입력하세요."}
+                </Text>
+              )}
             </>
           ) : (
             <>
@@ -206,8 +216,9 @@ export function UsageSource({
                 placeholder="발급받은 API 키"
               />
               <View className="flex-row items-center justify-between gap-3">
-                <Text className="text-sm text-foreground">앱과 홈 위젯에서 자동 동기화</Text>
+                <Text className="min-w-0 flex-1 text-sm text-foreground">자동 동기화</Text>
                 <Switch
+                  className="h-6 w-10 px-1"
                   accessibilityLabel="OpenRouter 자동 동기화"
                   checked={auto}
                   onCheckedChange={setAuto}
@@ -215,7 +226,7 @@ export function UsageSource({
               </View>
             </>
           )}
-          <View className="flex-row gap-2">
+          <View className="flex-row flex-wrap gap-2">
             <Button size="sm" disabled={busy || !valid} onPress={save}>
               {manual ? "기록 저장" : "조회하고 연결"}
             </Button>
