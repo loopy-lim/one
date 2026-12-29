@@ -194,27 +194,40 @@ function homeActionIndex(item: HydratedArtifact) {
   return 0;
 }
 
+async function homeSnapshot(client: OneEngineClient) {
+  let snapshot = await client.getSnapshot({});
+  if (snapshot.dbPath === ":memory:") snapshot = await client.initStore({ dbPath: "" });
+  if (!snapshot.dbPath || snapshot.dbPath === ":memory:")
+    throw new Error("저장소를 열지 못했습니다.");
+  return snapshot;
+}
+
 let pendingLog = Promise.resolve();
 
 export function quickLog(
   client: OneEngineClient,
   id: string,
-  stepIndex: number,
+  step: number | { metricKey: string; index: number },
   home?: HomeWidget,
   input?: number,
   tappedLabel?: string,
 ) {
+  const stepIndex = typeof step === "number" ? step : step.index;
   const task = pendingLog.then(async () => {
     if (home && !(await home.selected()).includes(id))
       throw new Error("홈 화면에서 제거된 위젯입니다.");
-    let snapshot = await client.getSnapshot({});
-    if (home && snapshot.dbPath === ":memory:") snapshot = await client.initStore({ dbPath: "" });
+    const snapshot = home ? await homeSnapshot(client) : await client.getSnapshot({});
     const item = home
       ? selectedItem(snapshot, id)
       : snapshot.pinned.find(({ artifact }) => artifact.id === id);
-    const first = item?.artifact.queries[0];
-    const query = first && item?.hydratedQueries[first.id];
-    const step = query && dailyMetricByKey(query.metricKey)?.steps[stepIndex];
+    const binding =
+      typeof step === "number"
+        ? item?.artifact.queries[0]
+        : !home && item?.artifact.view.id === "metric-grid"
+          ? item.artifact.queries.find((q) => q.metricKey === step.metricKey)
+          : undefined;
+    const query = binding && item?.hydratedQueries[binding.id];
+    const dailyStep = query && dailyMetricByKey(query.metricKey)?.steps[stepIndex];
     const activity = item && activityOf(item);
     const index = home && item ? homeActionIndex(item) : stepIndex;
     const action = activity?.actions[index];
@@ -222,7 +235,8 @@ export function quickLog(
     if (
       !item ||
       !query ||
-      (!step && !action) ||
+      query.metricKey !== binding.metricKey ||
+      (!dailyStep && !action) ||
       item.artifact.status !== "active" ||
       !snapshot.sources.some((s) => s.key === query.metricKey && s.connected) ||
       (home && (stepIndex !== 0 || !quick || (tappedLabel !== undefined && quick !== tappedLabel)))
@@ -238,7 +252,7 @@ export function quickLog(
             value: input,
           })
         : await client.ingestSamples({
-            samples: [buildDailySample(query.metricKey, today + step!.delta, date)],
+            samples: [buildDailySample(query.metricKey, today + dailyStep!.delta, date)],
             runTriggers: true,
           });
     if (home) await publishHomeWidget(home, next).catch(() => home.onDisplayError?.());
@@ -261,8 +275,7 @@ export async function refreshHomeWidget(
     (id) => requestedId === undefined || id === requestedId,
   );
   if (!ids.length) return requestedId === undefined;
-  let snapshot = await client.getSnapshot({});
-  if (snapshot.dbPath === ":memory:") snapshot = await client.initStore({ dbPath: "" });
+  const snapshot = await homeSnapshot(client);
   if (requestedId && !selectedItem(snapshot, requestedId)) return false;
   const groups = snapshot.sourceSettings.flatMap((settings) => {
     const connection = automaticConnection(settings);

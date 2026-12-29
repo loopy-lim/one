@@ -173,8 +173,8 @@ export function CompilerSettingsCard({
               {COMPILER_MODES.map(([mode, label]) => (
                 <Button
                   key={mode}
-                  className="min-h-11 rounded-xl"
-                  variant={draft.mode === mode ? "default" : "outline"}
+                  className="min-h-11 justify-start rounded-xl"
+                  variant={draft.mode === mode ? "secondary" : "outline"}
                   aria-pressed={draft.mode === mode}
                   onPress={() => {
                     if (!mode || mode === draft.mode) return;
@@ -189,6 +189,9 @@ export function CompilerSettingsCard({
                     );
                   }}
                 >
+                  <Text aria-hidden className="w-5 text-center font-semibold text-chart-1">
+                    {draft.mode === mode ? "✓" : ""}
+                  </Text>
                   {label}
                 </Button>
               ))}

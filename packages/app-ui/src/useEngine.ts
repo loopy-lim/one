@@ -13,14 +13,9 @@ export function useEngine(client: OneEngineClient, dbPath: string) {
   const [day, setDay] = useState(localTodayIso);
   const refreshedDay = useRef(day);
   const generation = useRef(0);
+  const ready = useRef(false);
 
-  useEffect(() => {
-    if (!error) return;
-    const id = toast.error("요청을 완료하지 못했습니다.", { description: error });
-    return () => toast.dismiss(id);
-  }, [error]);
-
-  async function run<T>(
+  async function execute<T>(
     operation: () => Promise<T>,
     accept: (value: T) => void,
     enqueue = false,
@@ -37,14 +32,26 @@ export function useEngine(client: OneEngineClient, dbPath: string) {
     setError(undefined);
     let result: T | undefined;
     try {
-      if (pending) await pending;
+      if (pending) {
+        await pending;
+        if (!ready.current) return;
+      }
       if (current !== generation.current) return;
       const value = await operation();
-      result = value;
-      if (generation.current === current) accept(value);
+      if (generation.current === current) {
+        accept(value);
+        result = value;
+      }
     } catch (cause) {
       if (generation.current === current) {
-        setError(cause instanceof Error ? cause.message : String(cause));
+        const message = cause instanceof Error ? cause.message : String(cause);
+        setError(
+          !ready.current
+            ? "기기의 저장 공간을 확인한 뒤 다시 열어 주세요. 저장소가 열리기 전에는 기록할 수 없습니다."
+            : /^[가-힣][^\r\n/\\]{0,119}$/u.test(message)
+              ? message
+              : "잠시 후 다시 시도해 주세요.",
+        );
       }
     } finally {
       release();
@@ -56,11 +63,30 @@ export function useEngine(client: OneEngineClient, dbPath: string) {
     return result;
   }
 
+  async function run<T>(operation: () => Promise<T>, accept: (value: T) => void, enqueue = false) {
+    if (ready.current) return execute(operation, accept, enqueue);
+  }
+
+  function acceptStore(value: AppSnapshot) {
+    if (!value.dbPath || (value.dbPath === ":memory:" && dbPath !== ":memory:")) {
+      ready.current = false;
+      setSnapshot(undefined);
+      throw new Error("Invalid store");
+    }
+    ready.current = true;
+    setSnapshot(value);
+  }
+
+  function refresh(enqueue = false) {
+    return run(() => client.getSnapshot({}), acceptStore, enqueue);
+  }
+
   useEffect(() => {
     tail.current = undefined;
     setSnapshot(undefined);
-    void run(() => client.initStore({ dbPath }), setSnapshot);
+    void execute(() => client.initStore({ dbPath }), acceptStore);
     return () => {
+      ready.current = false;
       generation.current++;
     };
   }, [client, dbPath, attempt]);
@@ -78,14 +104,14 @@ export function useEngine(client: OneEngineClient, dbPath: string) {
   useEffect(() => {
     if (!snapshot || busy || refreshedDay.current === day) return;
     refreshedDay.current = day;
-    void run(() => client.getSnapshot({}), setSnapshot);
+    void refresh();
   }, [client, snapshot, busy, day]);
 
   const rolling = snapshot?.pinned.some((item) => !!activityOf(item)?.hours);
   useEffect(() => {
     if (!rolling) return;
     const timer = setInterval(() => {
-      void run(() => client.getSnapshot({}), setSnapshot);
+      void refresh();
     }, 60_000);
     return () => clearInterval(timer);
   }, [client, rolling]);
@@ -103,6 +129,7 @@ export function useEngine(client: OneEngineClient, dbPath: string) {
     error,
     clearError: () => setError(undefined),
     client,
+    refresh,
     run,
     record: (operation: () => Promise<AppSnapshot>) => run(operation, setSnapshot, true),
     mutate,

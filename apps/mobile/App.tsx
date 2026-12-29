@@ -1,9 +1,11 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   NativeModules,
+  Platform,
   Share,
   StatusBar,
   useColorScheme,
@@ -26,9 +28,21 @@ function subscribeBack(handler: () => boolean) {
 
 function MobileShell() {
   const client = useMemo(
-    () => Object.assign(createReactNativeOneClient(NativeModules.OneSecurity), { browserOAuth }),
+    () =>
+      Object.assign(createReactNativeOneClient(NativeModules.OneSecurity, Platform.OS), {
+        browserOAuth,
+      }),
     [],
   );
+  const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const systemScheme = useColorScheme();
@@ -50,6 +64,7 @@ function MobileShell() {
         <OneApp
           client={client}
           platformKind="mobile"
+          keyboardOpen={keyboardOpen}
           codex={NativeModules.OneCodex}
           subscribeBack={subscribeBack}
           screenFrame={ScreenFrame}

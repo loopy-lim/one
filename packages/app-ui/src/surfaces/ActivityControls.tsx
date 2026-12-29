@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { Button, Input, submitOnEnter } from "../primitives/Controls";
+import { useEffect, useRef, useState } from "react";
+import { Button, Input } from "../primitives/Controls";
+import { useBoardTarget } from "../primitives/boardScroll";
+import { usePanelBack } from "../primitives/panelBack";
 import { Reveal } from "../primitives/Reveal";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import {
@@ -52,12 +54,15 @@ function ActionPanel({
   dispatch,
   shared,
   preview,
+  draft,
+  setDraft,
   close,
 }: Omit<Props, "state"> & {
+  draft: string;
+  setDraft: (text: string) => void;
   panel: Panel;
   close: () => void;
 }) {
-  const [draft, setDraft] = useState(panel.type === "edit" ? panel.text : "");
   const [saving, setSaving] = useState(false);
   const text = draft.trim();
   const numeric = panel.type === "input";
@@ -69,16 +74,19 @@ function ActionPanel({
       : spec.kind === "list"
         ? "할 일"
         : "내용";
-  const valid =
+  const submitting = useRef(false);
+  const valid = (value: string) =>
     panel.type === "confirm" ||
     (numeric
-      ? /^[-+]?(?:\d+\.?\d{0,2}|\.\d{1,2})$/.test(text) && validAmount(Number(text))
+      ? /^[-+]?(?:\d+\.?\d{0,2}|\.\d{1,2})$/.test(value) && validAmount(Number(value))
       : date
-        ? validDate(text)
-        : !!text);
+        ? validDate(value)
+        : !!value);
 
-  async function submit() {
-    if (!valid || saving) return;
+  async function submit(input = draft) {
+    const text = input.trim();
+    if (!valid(text) || submitting.current) return;
+    submitting.current = true;
     const request: ActivityRequest =
       panel.type === "confirm"
         ? panel.request
@@ -91,6 +99,7 @@ function ActionPanel({
     try {
       if (await dispatch(request)) close();
     } finally {
+      submitting.current = false;
       setSaving(false);
     }
   }
@@ -104,17 +113,26 @@ function ActionPanel({
         </Text>
       ) : (
         <>
-          <Input
-            autoFocus
-            disabled={saving}
-            onKeyDown={submitOnEnter(submit)}
-            accessibilityLabel={`${spec.name} ${hint}`}
-            placeholder={hint}
-            maxLength={240}
-            value={draft}
-            onChangeText={setDraft}
-          />
-          {!!text && !valid && (
+          <View className="flex-row items-center gap-1">
+            <Input
+              autoFocus
+              className="min-w-0 flex-1"
+              disabled={saving}
+              onSubmitText={submit}
+              accessibilityLabel={`${spec.name} ${hint}`}
+              placeholder={hint}
+              maxLength={240}
+              value={draft}
+              onChangeText={setDraft}
+            />
+            <Button size="sm" variant="ghost" disabled={saving} onPress={close}>
+              취소
+            </Button>
+            <Button size="sm" disabled={!valid(text) || saving} onPress={() => void submit()}>
+              {preview ? "적용" : "저장"}
+            </Button>
+          </View>
+          {!!text && !valid(text) && (
             <Text className="text-xs text-destructive">
               {date
                 ? "실제 날짜를 YYYY-MM-DD로 입력하세요."
@@ -123,14 +141,16 @@ function ActionPanel({
           )}
         </>
       )}
-      <View className="flex-row justify-end gap-2">
-        <Button size="sm" variant="ghost" disabled={saving} onPress={close}>
-          취소
-        </Button>
-        <Button size="sm" disabled={!valid || saving} onPress={() => void submit()}>
-          {panel.type === "confirm" ? "확인" : preview ? "적용" : "저장"}
-        </Button>
-      </View>
+      {panel.type === "confirm" && (
+        <View className="flex-row justify-end gap-2">
+          <Button size="sm" variant="ghost" disabled={saving} onPress={close}>
+            취소
+          </Button>
+          <Button size="sm" disabled={saving} onPress={() => void submit()}>
+            확인
+          </Button>
+        </View>
+      )}
     </Reveal>
   );
 }
@@ -139,9 +159,14 @@ export function ActivityControls({ spec, state, dispatch, preview, shared, face 
   const [details, setDetails] = useState(false);
   const primary = face ? primaryIndex(spec) : -1;
   const [panel, setPanel] = useState<Panel>();
+  const [drafts, setDrafts] = useState<Record<string, string | undefined>>({});
   const pageSize = face ? 8 : 3;
   const [limit, setLimit] = useState(pageSize);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const target = useBoardTarget(details || historyOpen);
+  usePanelBack(details, () => setDetails(false));
+  usePanelBack(historyOpen, () => setHistoryOpen(false));
+  usePanelBack(!!panel, () => setPanel(undefined));
   const { entries, history, startedAt } = state;
   const historyOnly = !!face && spec.actions.length === 1 && !entries.length;
   const showHistory = historyOnly ? details : historyOpen;
@@ -176,15 +201,22 @@ export function ActivityControls({ spec, state, dispatch, preview, shared, face 
   }
 
   function renderPanel(current: Panel) {
+    const key = JSON.stringify(current);
+    const draft = drafts[key] ?? (current.type === "edit" ? current.text : "");
     return (
       <ActionPanel
-        key={JSON.stringify(current)}
+        key={key}
+        draft={draft}
+        setDraft={(value) => setDrafts((old) => ({ ...old, [key]: value }))}
         panel={current}
         spec={spec}
         dispatch={dispatch}
         preview={preview}
         shared={shared}
-        close={() => setPanel((open) => (open === current ? undefined : open))}
+        close={() => {
+          setDrafts((old) => ({ ...old, [key]: undefined }));
+          setPanel((open) => (open === current ? undefined : open));
+        }}
       />
     );
   }
@@ -196,7 +228,7 @@ export function ActivityControls({ spec, state, dispatch, preview, shared, face 
         ? panel.request.id
         : undefined;
   return (
-    <View className="gap-2">
+    <View ref={target} className="gap-2">
       {labels.length > 0 && (
         <Text className="text-xs text-muted-foreground">{labels.join(" · ")}</Text>
       )}

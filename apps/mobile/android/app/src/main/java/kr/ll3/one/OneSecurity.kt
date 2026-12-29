@@ -27,6 +27,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 class OneSecurity(context: ReactApplicationContext) : ReactContextBaseJavaModule(context) {
   override fun getName() = "OneSecurity"
+  override fun getConstants() = mapOf<String, Any>("dbPath" to reactApplicationContext.oneDbPath)
 
   companion object {
     val workers = Executors.newFixedThreadPool(3)

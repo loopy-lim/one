@@ -87,6 +87,15 @@ describe("board span", () => {
     const stat = compileExample(true, new Date("2026-01-01"));
     expect(boardSpan({ artifact: stat, hydratedQueries: {}, canRollback: false })).toBe("half");
   });
+  test("a two-metric group can share the row with a single control", () => {
+    const group = barItem(2, ["water", "reading"].map((id) => ({
+      id, component: "MetricStatCard", props: {}, dataBindings: {},
+    })));
+    group.artifact.view.id = "metric-grid";
+    const first = group.artifact.queries[0]!;
+    group.artifact.queries = [first, { ...first, id: "reading", metricKey: "daily.reading.minutes" }];
+    expect(boardSpans([barItem(1), group])).toEqual(["half", "half"]);
+  });
   test("composites and crowded comparison bars take the full row", () => {
     const child = { id: "child", component: "MetricStatCard", props: {}, dataBindings: {} };
     expect(boardSpan(barItem(2, [child]))).toBe("full");

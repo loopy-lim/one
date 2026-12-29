@@ -4,6 +4,19 @@ import { secureClient, type CredentialVault } from "./security";
 import { bindRustraClient } from "./adapter";
 import type { OneEngineClient } from "./contract";
 
-export function createReactNativeOneClient(vault: CredentialVault): OneEngineClient {
-  return secureClient(bindRustraClient(rnGenerated), vault, connections);
+export function createReactNativeOneClient(
+  vault: CredentialVault & { dbPath?: string },
+  platform: string,
+): OneEngineClient {
+  const raw = bindRustraClient(rnGenerated);
+  if (platform === "android") {
+    const { initStore } = raw;
+    raw.initStore = async (input) => {
+      if (input.dbPath) return initStore(input);
+      const dbPath = vault.dbPath;
+      if (!dbPath?.startsWith("/")) throw new Error("Android storage unavailable");
+      return initStore({ dbPath });
+    };
+  }
+  return secureClient(raw, vault, connections);
 }

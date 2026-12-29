@@ -64,7 +64,7 @@ export async function logWidget(id: string, tappedAt: number, quick: string) {
     return false;
   try {
     await quickLog(
-      createReactNativeOneClient(NativeModules.OneSecurity),
+      createReactNativeOneClient(NativeModules.OneSecurity, Platform.OS),
       id,
       0,
       homeWidget,
@@ -84,7 +84,7 @@ export async function refreshWidget(id?: string) {
   const timer = setTimeout(() => controller.abort(), 20000);
   try {
     return await refreshHomeWidget(
-      createReactNativeOneClient(NativeModules.OneSecurity),
+      createReactNativeOneClient(NativeModules.OneSecurity, Platform.OS),
       homeWidget,
       {
         signal: controller.signal,

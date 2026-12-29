@@ -1,4 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
+import type { Route } from "../navigation";
+import { useBoardTarget } from "../primitives/boardScroll";
+import { usePanelBack } from "../primitives/panelBack";
 import { homeCard, selectedItem, type HomeWidget } from "@one/core-client/homeWidget";
 import type {
   AppSnapshot,
@@ -26,7 +29,7 @@ import {
   View,
   getViewport,
 } from "@unikit-bridge/ui/primitives";
-import { rationaleLabel, unitLabel } from "@one/core-client/metricDisplay";
+import { measurement, rationaleLabel, unitLabel } from "@one/core-client/metricDisplay";
 import { recipeOf } from "./widgetChat";
 import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import { isWidgetPreview, pinnedLink, resolveQuery } from "../renderer/bindings";
@@ -133,6 +136,7 @@ function WidgetActions({
   children,
 }: ArtifactProps & { disabled: boolean; children: ReactNode }) {
   const [confirming, setConfirming] = useState(false);
+  usePanelBack(confirming, () => setConfirming(false));
   const { artifact } = item;
   const standalone = artifact.target === "os_widget" && !artifact.parentArtifactId;
   const artifactId =
@@ -174,6 +178,75 @@ function WidgetActions({
   );
 }
 
+type RenameDraft = { title: string; saved: boolean };
+
+function RenameWidget({
+  item,
+  engine,
+  draft,
+  update,
+  close,
+}: ArtifactProps & {
+  draft?: RenameDraft;
+  update: (draft?: RenameDraft) => void;
+  close: () => void;
+}) {
+  const recipe = recipeOf(item)!;
+  const { title, saved } = draft ?? { title: recipe.title, saved: false };
+  function finish() {
+    update(undefined);
+    close();
+  }
+  usePanelBack(true, () => {
+    if (!engine.busy) close();
+  });
+  function rename(value = title) {
+    const name = value.trim();
+    if (engine.busy || !name || name === recipe.title) return;
+    void engine.run(
+      async () => {
+        if (!saved) {
+          await engine.client.widgetChat({
+            parentId: item.artifact.id,
+            apply: true,
+            recipeJson: JSON.stringify({ ...recipe, title: name }),
+          });
+          update({ title: name, saved: true });
+        }
+        return engine.client.getSnapshot({});
+      },
+      (next) => {
+        engine.setSnapshot(next);
+        finish();
+      },
+    );
+  }
+  return (
+    <Reveal className="flex-row flex-wrap items-center gap-1">
+      <Input
+        className="min-w-28 flex-1"
+        autoFocus
+        accessibilityLabel="위젯 제목"
+        maxLength={40}
+        value={title}
+        disabled={engine.busy || saved}
+        onChangeText={(title) => update({ title, saved: false })}
+        onSubmitText={rename}
+      />
+      <Button size="sm" variant="ghost" disabled={engine.busy} onPress={saved ? close : finish}>
+        {saved ? "닫기" : "취소"}
+      </Button>
+      <Button
+        size="sm"
+        disabled={engine.busy || !title.trim() || title.trim() === recipe.title}
+        onPress={() => rename()}
+      >
+        {saved ? "다시 불러오기" : "저장"}
+      </Button>
+    </Reveal>
+  );
+}
+
 function ArtifactCard({
   item,
   engine,
@@ -187,6 +260,20 @@ function ArtifactCard({
 }) {
   const [editPolicy, setEditPolicy] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState<RenameDraft>();
+  useEffect(() => setRenameDraft(undefined), [item.artifact.version]);
+  const menuTarget = useBoardTarget(actionsOpen);
+  function closeMenu() {
+    setActionsOpen(false);
+    setRenaming(false);
+  }
+  function toggleMenu() {
+    if (actionsOpen) closeMenu();
+    else setActionsOpen(true);
+  }
+  usePanelBack(actionsOpen, closeMenu);
+  usePanelBack(editPolicy, () => setEditPolicy(false));
   const { artifact } = item;
   const { client, busy, mutate } = engine;
   const patch = artifact.status === "patch_pending";
@@ -219,23 +306,64 @@ function ArtifactCard({
   const editable = onChat && recipeOf(item);
   const hasActions = !feed;
   const menu = actionsOpen && hasActions && (
-    <WidgetActions item={item} engine={engine} disabled={busy}>
-      {editable && (
-        <Button size="sm" variant="outline" disabled={busy} onPress={() => onChat?.(true)}>
-          위젯 편집
-        </Button>
+    <View ref={menuTarget}>
+      {renaming && editable ? (
+        <RenameWidget
+          item={item}
+          engine={engine}
+          draft={renameDraft}
+          update={setRenameDraft}
+          close={closeMenu}
+        />
+      ) : (
+        <WidgetActions item={item} engine={engine} disabled={busy}>
+          {editable && (
+            <Button size="sm" variant="outline" disabled={busy} onPress={() => setRenaming(true)}>
+              이름 변경
+            </Button>
+          )}
+          {editable && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onPress={() => {
+                closeMenu();
+                onChat?.(true);
+              }}
+            >
+              위젯 편집
+            </Button>
+          )}
+          {editable && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onPress={() => {
+                closeMenu();
+                onChat?.(false);
+              }}
+            >
+              대화로 수정
+            </Button>
+          )}
+          {onVersions && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onPress={() => {
+                closeMenu();
+                onVersions();
+              }}
+            >
+              버전 기록
+            </Button>
+          )}
+        </WidgetActions>
       )}
-      {editable && (
-        <Button size="sm" variant="outline" disabled={busy} onPress={() => onChat?.(false)}>
-          대화로 수정
-        </Button>
-      )}
-      {onVersions && (
-        <Button size="sm" variant="outline" disabled={busy} onPress={onVersions}>
-          버전 기록
-        </Button>
-      )}
-    </WidgetActions>
+    </View>
   );
   if (!feed && toolOf(item) && item.activityStateJson)
     return (
@@ -243,7 +371,7 @@ function ArtifactCard({
         <ActivityActions
           item={item}
           engine={engine}
-          manage={hasActions ? () => setActionsOpen(!actionsOpen) : undefined}
+          manage={hasActions ? toggleMenu : undefined}
           open={actionsOpen}
         />
         {menu}
@@ -280,7 +408,7 @@ function ArtifactCard({
               size="icon"
               accessibilityLabel={`${artifact.title} 관리`}
               aria-expanded={actionsOpen}
-              onPress={() => setActionsOpen(!actionsOpen)}
+              onPress={toggleMenu}
             >
               <MoreHorizontalIcon className="size-5 text-foreground" />
             </Button>
@@ -393,15 +521,18 @@ type SurfaceProps = {
   go: (tab: string, id?: string, request?: string) => void;
 };
 
-export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { selected?: string }) {
+export function Pinned({ snapshot, engine, go, route }: SurfaceProps & { route?: Route }) {
+  const selected = route?.selected;
   const [width, setWidth] = useState(() => getViewport().width);
   const active = snapshot.pinned.filter((item) => item.artifact.status === "active");
-  const ordered = selected
-    ? [
-        ...active.filter((x) => x.artifact.id === selected),
-        ...active.filter((x) => x.artifact.id !== selected),
-      ]
-    : active;
+  const [highlight, setHighlight] = useState(selected);
+  const target = useBoardTarget(!!highlight, route);
+  useEffect(() => {
+    setHighlight(selected);
+    if (!selected) return;
+    const timer = setTimeout(() => setHighlight(undefined), 1600);
+    return () => clearTimeout(timer);
+  }, [selected, route]);
   if (!active.length)
     return (
       <EmptySurface
@@ -411,7 +542,7 @@ export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { sele
         onPress={() => go("chat")}
       />
     );
-  const spans = boardSpans(ordered);
+  const spans = boardSpans(active);
   return (
     <View
       onLayout={({ width: next }) => {
@@ -419,14 +550,24 @@ export function Pinned({ snapshot, engine, go, selected }: SurfaceProps & { sele
       }}
       className="-mx-2 flex-row flex-wrap"
     >
-      {ordered.map((item, index) => (
-        <View key={item.artifact.id} className={boardCellClass(spans[index]!, boardColumns(width))}>
+      {active.map((item, index) => (
+        <View
+          key={item.artifact.id}
+          ref={item.artifact.id === highlight ? target : undefined}
+          className={`relative ${boardCellClass(spans[index]!, boardColumns(width))}`}
+        >
           <ArtifactCard
             item={item}
             engine={engine}
             onChat={(design) => go("chat", item.artifact.id, design ? "design" : undefined)}
             onVersions={() => go("versions", item.artifact.id)}
           />
+          {highlight === item.artifact.id && (
+            <View
+              pointerEvents="none"
+              className="absolute inset-1 rounded-3xl border-2 border-chart-1"
+            />
+          )}
         </View>
       ))}
     </View>
@@ -505,6 +646,7 @@ export function Widgets({
 }) {
   const [selected, setSelected] = useState<string[]>([]);
   const [menu, setMenu] = useState<string>();
+  usePanelBack(!!menu, () => setMenu(undefined));
   const [saving, setSaving] = useState(false);
   const [refreshing, setRefreshing] = useState<string>();
   const [columns, setColumns] = useState(1);
@@ -578,7 +720,26 @@ export function Widgets({
         const id = pinnedLink(item.artifact, snapshot.pinned);
         const { id: widgetId, title } = item.artifact;
         const showing = selected.includes(widgetId);
-        const available = homeWidget && selectedItem(snapshot, widgetId) && homeCard(item);
+        const card = homeCard(item);
+        const available = homeWidget && selectedItem(snapshot, widgetId) && card;
+        const quick = card?.quick && `Android 홈 화면 전용 버튼 · ${card.quick}`;
+        const stacked = card?.metrics && card.metrics.length < 4;
+        const readings = card?.metrics
+          ? card.metrics
+              .map(
+                ({ label, amount, unit }) => `${label} ${amount}${unit === "%" ? "%" : ` ${unit}`}`,
+              )
+              .join(", ")
+          : card && measurement(card.value, card.unit);
+        const previewLabel = [
+          title,
+          readings,
+          card?.period,
+          quick && `${quick} 미리보기`,
+          id ? "보드에서 열기" : "원본 위젯 없음",
+        ]
+          .filter(Boolean)
+          .join(", ");
         const expanded = menu === widgetId;
         const manage = () => setMenu(expanded ? undefined : widgetId);
         const busy = engine.busy || saving || !!refreshing;
@@ -587,7 +748,7 @@ export function Widgets({
             <View className="relative rounded-3xl border border-border bg-card">
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`${title} 보드에서 열기`}
+                accessibilityLabel={previewLabel}
                 disabled={!id}
                 onPress={() => {
                   setMenu(undefined);
@@ -606,14 +767,18 @@ export function Widgets({
                     }
                   >
                     <OneIcon name={metricIcon(item.artifact.queries[0]?.metricKey ?? "")} />
-                    <CardTitle className="min-w-0 flex-1 text-base leading-snug">
-                      {item.artifact.title}
-                    </CardTitle>
+                    <Text className="min-w-0 flex-1 text-xs text-muted-foreground">배치 예시</Text>
                     {item.artifact.version > 1 && (
                       <Badge variant="outline">{`v${item.artifact.version}`}</Badge>
                     )}
                   </View>
-                  <A2UIRenderer item={item} osWidget />
+                  <CardTitle className="text-base leading-snug">{title}</CardTitle>
+                  <View className={stacked ? "w-full max-w-48 self-center" : "w-full"}>
+                    <A2UIRenderer item={item} osWidget />
+                  </View>
+                  {quick && (
+                    <Text className="pt-1 text-center text-sm text-muted-foreground">{quick}</Text>
+                  )}
                   {!id && <Text className="text-xs text-muted-foreground">원본 위젯 없음</Text>}
                 </View>
               </Pressable>

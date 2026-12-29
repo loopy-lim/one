@@ -14,6 +14,7 @@ export function cardTier(width: number, compact = false): CardTier {
 
 export function boardSpan(item: HydratedArtifact) {
   const { view } = item.artifact;
+  if (view.id === "metric-grid" && item.artifact.queries.length === 2) return "half";
   if (view.children.length > 0) return "full";
   const groups =
     view.component === "PeriodComparisonBar"

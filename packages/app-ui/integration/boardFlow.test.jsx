@@ -11,15 +11,30 @@ import { WidgetComposer } from "../src/surfaces/WidgetComposer";
 const client = createBunOneClient();
 afterAll(disposeBunOneClient);
 
-async function withBoard(engine, run) {
+async function withBoard(engine, run, platformKind = "desktop") {
   const before = globalThis.IS_REACT_ACT_ENVIRONMENT;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
   let root;
+  let handleBack;
+  const subscribeBack = (handler) => {
+    handleBack = handler;
+    return () => {
+      handleBack = undefined;
+    };
+  };
+  const back = () =>
+    act(async () => {
+      expect(handleBack()).toBe(true);
+    });
   const tap = async (name) => {
     const button = [Button, Pressable]
       .flatMap((type) => root.root.findAllByType(type))
       .find(
-        ({ props }) => props.accessibilityLabel === name || [props.children].flat().includes(name),
+        ({ props }) =>
+          props.accessibilityLabel === name ||
+          [props.children]
+            .flat()
+            .some((child) => child === name || child?.props?.children === name),
       );
     expect(button).toBeDefined();
     expect(button.props.disabled).toBeFalsy();
@@ -29,14 +44,169 @@ async function withBoard(engine, run) {
   };
   try {
     await act(async () => {
-      root = create(<OneApp client={engine} platformKind="desktop" defaultDbPath=":memory:" />);
+      root = create(
+        <OneApp
+          client={engine}
+          platformKind={platformKind}
+          subscribeBack={subscribeBack}
+          defaultDbPath=":memory:"
+        />,
+      );
     });
-    await run(root, tap);
+    await run(root, tap, back);
   } finally {
     await act(async () => root?.unmount());
     globalThis.IS_REACT_ACT_ENVIRONMENT = before;
   }
 }
+
+test("mobile Done submits the composed value once and back closes the open card before leaving", async () => {
+  await withBoard(
+    client,
+    async (root, tap, back) => {
+      await tap("메모");
+      await tap("보드에 추가");
+      await tap("메모 메모 추가");
+      const text = () => root.root.findByType(TextInput);
+      await act(async () => text().props.onChangeText("초안"));
+      await back();
+      await tap("메모 메모 추가");
+      expect(text().props.value).toBe("초안");
+      await tap("취소");
+      await tap("메모 메모 추가");
+      const field = text();
+      expect(field.props.value).toBe("");
+      expect(field.props.onKeyDown).toBeUndefined();
+      await act(async () => field.props.onChangeText("기"));
+      const done = () => field.props.onSubmitEditing({ nativeEvent: { text: "기록" } });
+      await act(async () => {
+        done();
+        done();
+      });
+      const item = (await client.getSnapshot({})).pinned[0];
+      expect(activityState(item).entries.map((e) => e.text)).toEqual(["기록"]);
+      await tap("메모 관리");
+      await tap("위젯 제거");
+      await back();
+      expect(JSON.stringify(root.toJSON())).not.toContain("제거하기");
+      await back();
+      expect(JSON.stringify(root.toJSON())).not.toContain("위젯 제거");
+      await tap("메모 항목 편집 (1)");
+      await back();
+      expect(root.root.findAllByType(TextInput)).toHaveLength(0);
+    },
+    "mobile",
+  );
+});
+
+test("leaving a recipe edit retains the fields until explicit cancellation", async () => {
+  await withBoard(client, async (root, tap, back) => {
+    await tap("메모");
+    await tap("직접 수정");
+    const title = () =>
+      root.root
+        .findAllByType(TextInput)
+        .find((node) => node.props.accessibilityLabel === "위젯 제목");
+    await act(async () => title().props.onChangeText("나의 메모"));
+    await back();
+    await tap("직접 수정");
+    expect(title().props.value).toBe("나의 메모");
+    await tap("수정 취소");
+    await tap("직접 수정");
+    expect(title().props.value).toBe("메모");
+  });
+});
+
+test("builder forms survive both the top arrow and system back", async () => {
+  await withBoard(client, async (root, tap, back) => {
+    const name = () =>
+      root.root
+        .findAllByType(TextInput)
+        .find((node) => node.props.accessibilityLabel === "위젯 이름");
+    await tap("AI 없이 직접 만들기");
+    await act(async () => name().props.onChangeText("아침 운동"));
+    await tap("+ 버튼 추가");
+    await tap("채팅으로");
+    await tap("AI 없이 직접 만들기");
+    expect(name().props.value).toBe("아침 운동");
+    expect(
+      root.root
+        .findAllByType(TextInput)
+        .some((node) => node.props.accessibilityLabel === "버튼 2 변화량"),
+    ).toBe(true);
+    await back();
+    await tap("여러 지표 묶기");
+    await tap("일상 기록 설정");
+    await tap("빈 기록으로 시작");
+    await tap("여러 지표 묶기");
+    await tap("각각 만들기");
+    await tap("독서 · 합계");
+    await tap("물 마시기 · 합계");
+    await tap("최근 30일");
+    await back();
+    await tap("여러 지표 묶기");
+    await tap("미리보기");
+    await tap("추가하고 다음");
+    expect((await client.getSnapshot({})).pinned[0].artifact.queries[0]).toMatchObject({
+      metricKey: "daily.reading.minutes",
+      rangeDays: 30,
+    });
+  });
+});
+
+test("group records only the chosen daily metric and a board rename preserves readings and order", async () => {
+  await withBoard(
+    client,
+    async (root, tap, back) => {
+      await tap("메모");
+      await tap("보드에 추가");
+      await tap("새 위젯 만들기");
+      const input = root.root.findByType(TextInput);
+      await act(async () => input.props.onChangeText("물과 독서 같이 보여줘"));
+      await tap("보내기");
+      await tap("보드에 추가");
+      const titles = () =>
+        root.root
+          .findAllByType(Pressable)
+          .map((b) => b.props.accessibilityLabel)
+          .filter((t) => t?.endsWith(" 관리"));
+      expect(titles()).toEqual(
+        (await client.getSnapshot({})).pinned.map((i) => `${i.artifact.title} 관리`),
+      );
+      await tap("독서 기록");
+      await tap("+15분");
+      await tap("+15분");
+      const group = async () =>
+        (await client.getSnapshot({})).pinned.find((i) => i.artifact.queries.length === 2);
+      expect((await group()).hydratedQueries.q2.currentValue).toBe(30);
+      await tap("직접 입력");
+      const field = () => root.root.findByType(TextInput);
+      await act(async () => field().props.onChangeText("123"));
+      await tap("물 마시기 기록");
+      await tap("직접 입력");
+      expect(field().props.value).toBe("");
+      await tap("독서 기록");
+      await tap("직접 입력");
+      expect(field().props.value).toBe("123");
+      await act(async () => field().props.onSubmitEditing({ nativeEvent: { text: "21" } }));
+      await tap("물 마시기 · 독서 관리");
+      await tap("이름 변경");
+      const title = root.root.findByType(TextInput);
+      await act(async () => title.props.onChangeText("오늘의 기록"));
+      await back();
+      await tap("물 마시기 · 독서 관리");
+      await tap("이름 변경");
+      expect(field().props.value).toBe("오늘의 기록");
+      await tap("저장");
+      const item = await group();
+      expect(item.artifact.title).toBe("오늘의 기록");
+      expect(item.hydratedQueries.q1.currentValue).toBe(0);
+      expect(item.hydratedQueries.q2.currentValue).toBe(21);
+      expect((await client.getSnapshot({})).pinned).toHaveLength(2);
+    },
+    "mobile",
+  );
+});
 
 test("chat keeps the input mounted and edits the complete group in order before saving", async () => {
   await withBoard(client, async (root, tap) => {

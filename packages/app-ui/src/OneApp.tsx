@@ -1,10 +1,21 @@
-import { useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
+import { MobileKeyboard } from "./primitives/Controls";
+import { BoardScroll, useBoardScroll } from "./primitives/boardScroll";
+import { PanelBack, type PanelStack } from "./primitives/panelBack";
 import {
   cachedRoutes,
   initialNavigation,
   navigate,
   routeKey,
   type Navigation,
+  type Route,
   type SurfaceKey,
 } from "./navigation";
 import type { AppSnapshot, OneEngineClient } from "@one/core-client/contract";
@@ -55,6 +66,7 @@ export interface OneAppProps {
   sharePrompt?: (message: string) => Promise<unknown>;
   client: OneEngineClient;
   platformKind: "mobile" | "desktop";
+  keyboardOpen?: boolean;
   subscribeBack?: (handler: () => boolean) => () => void;
   screenFrame?: ComponentType<{
     active: boolean;
@@ -256,7 +268,7 @@ function SurfaceSection({
   back,
   subscribeBack,
   active,
-  surface,
+  route,
   title,
   isDesktop,
   snapshot,
@@ -269,14 +281,12 @@ function SurfaceSection({
   openVerification,
   homeWidget,
   go,
-  selected,
-  request,
 }: {
   onFooterHeight: (height: number) => void;
   back: () => boolean;
   subscribeBack?: OneAppProps["subscribeBack"];
   active: boolean;
-  surface: SurfaceKey;
+  route: Route;
   title: string;
   isDesktop: boolean;
   snapshot: AppSnapshot;
@@ -289,9 +299,8 @@ function SurfaceSection({
   sharePrompt?: OneAppProps["sharePrompt"];
   homeWidget?: HomeWidget;
   go: (next: string, id?: string, request?: string) => void;
-  selected?: string;
-  request?: string;
 }) {
+  const { surface, selected, request } = route;
   const unread = snapshot.unreadFeedKeys?.length ?? 0;
   const hasPinned = snapshot.pinned.some((item) => item.artifact.status === "active");
   const showGenericHeading =
@@ -376,7 +385,7 @@ function SurfaceSection({
         </View>
       )}
       {surface === "pinned" ? (
-        <Pinned snapshot={snapshot} engine={engine} go={go} selected={selected} />
+        <Pinned snapshot={snapshot} engine={engine} go={go} route={route} />
       ) : surface === "chat" ? (
         <WidgetComposer
           onFooterHeight={onFooterHeight}
@@ -434,7 +443,8 @@ function SurfaceSection({
 function Workspace({
   client,
   platformKind,
-  subscribeBack,
+  keyboardOpen,
+  subscribeBack: listenBack,
   screenFrame: Frame = DesktopFrame,
   reducedMotion,
   defaultDbPath,
@@ -447,7 +457,7 @@ function Workspace({
   const engine = useEngine(client, defaultDbPath ?? "");
   const compiler = useCompiler(engine);
   const sourceSync = useSourceSync(engine, healthConnect);
-  const { snapshot, error, run, setSnapshot } = engine;
+  const { snapshot, error, refresh } = engine;
   const previous = useRef<AppSnapshot | undefined>(undefined);
   useEffect(() => {
     const prior = previous.current;
@@ -467,9 +477,9 @@ function Workspace({
   useEffect(
     () =>
       homeWidget?.onResume?.(() => {
-        void run(() => client.getSnapshot({}), setSnapshot, true);
+        void refresh(true);
       }),
-    [homeWidget, client],
+    [homeWidget, client, defaultDbPath],
   );
   useEffect(() => {
     if (homeWidget && snapshot) {
@@ -505,6 +515,18 @@ function Workspace({
     );
     setOpenWidget(undefined);
   }, [openWidget, snapshot]);
+  const board = useBoardScroll();
+  const [panels] = useState<PanelStack>(() => new Set());
+  const subscribeBack = useCallback(
+    (fallback: () => boolean) =>
+      listenBack?.(() => {
+        const close = [...panels].at(-1);
+        if (!close) return fallback();
+        close();
+        return true;
+      }) ?? (() => {}),
+    [listenBack, panels],
+  );
   const [tabHeight, setTabHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);
   const [gutter, setGutter] = useState(16);
@@ -576,18 +598,33 @@ function Workspace({
               </Button>
             </View>
           )}
-          <View className="relative min-h-0 flex-1 overflow-hidden">
+          {snapshot && error && (
+            <View className="flex-row items-center gap-2 px-3 py-1">
+              <Text accessibilityRole="alert" className="min-w-0 flex-1 text-sm text-destructive">
+                {error}
+              </Text>
+              <Button size="sm" variant="outline" onPress={engine.clearError}>
+                닫기
+              </Button>
+            </View>
+          )}
+          <View className="relative min-h-0 flex-1 overflow-hidden" onLayout={board.onLayout}>
             {screens.map((route) => {
               const active = route === current;
               const chat = route.surface === "chat";
               const Content = chat ? View : ScrollView;
               return (
                 <Frame
-                  key={routeKey(route)}
+                  key={route.surface === "pinned" ? "pinned" : routeKey(route)}
                   active={active}
                   direction={reducedMotion ? "initial" : navigation.direction}
                 >
                   <Content
+                    {...(route.surface === "pinned" && {
+                      ref: board.scroll,
+                      onScroll: board.onScroll,
+                      onContentSizeChange: board.revealCurrent,
+                    })}
                     className={
                       route.surface === "pinned" ||
                       route.surface === "lab" ||
@@ -598,6 +635,7 @@ function Workspace({
                     {...(!chat && { keyboardShouldPersistTaps: "handled" as const })}
                   >
                     <View
+                      ref={route.surface === "pinned" ? board.content : undefined}
                       className={
                         chat
                           ? "w-full min-h-0 flex-1 self-center"
@@ -605,19 +643,13 @@ function Workspace({
                       }
                       style={chat ? undefined : { paddingLeft: gutter, paddingRight: gutter }}
                     >
-                      {active && error && (
+                      {active && !snapshot && error && (
                         <Alert variant="destructive" className="border-border bg-card">
-                          <AlertTitle>요청을 완료하지 못했습니다</AlertTitle>
+                          <AlertTitle>저장소를 열지 못했습니다</AlertTitle>
                           <AlertDescription>{error}</AlertDescription>
-                          {snapshot ? (
-                            <Button size="sm" variant="outline" onPress={engine.clearError}>
-                              닫기
-                            </Button>
-                          ) : (
-                            <Button size="sm" variant="outline" onPress={engine.retry}>
-                              다시 열기
-                            </Button>
-                          )}
+                          <Button size="sm" variant="outline" onPress={engine.retry}>
+                            다시 열기
+                          </Button>
                         </Alert>
                       )}
                       {!snapshot && !error && (
@@ -630,27 +662,31 @@ function Workspace({
                         </View>
                       )}
                       {snapshot && (
-                        <SurfaceSection
-                          onFooterHeight={setFooterHeight}
-                          back={back}
-                          subscribeBack={subscribeBack}
-                          active={active}
-                          surface={route.surface}
-                          title={surfaceTitles[route.surface]}
-                          isDesktop={isDesktop}
-                          snapshot={snapshot}
-                          engine={engine}
-                          compiler={compiler}
-                          sourceSync={sourceSync}
-                          healthConnect={healthConnect}
-                          githubClientId={githubClientId}
-                          sharePrompt={sharePrompt}
-                          openVerification={openVerification}
-                          homeWidget={homeWidget}
-                          go={go}
-                          selected={route.selected}
-                          request={route.request}
-                        />
+                        <PanelBack.Provider value={active ? panels : undefined}>
+                          <BoardScroll.Provider
+                            value={route.surface === "pinned" ? board.controls : undefined}
+                          >
+                            <SurfaceSection
+                              onFooterHeight={setFooterHeight}
+                              back={back}
+                              subscribeBack={subscribeBack}
+                              active={active}
+                              route={route}
+                              title={surfaceTitles[route.surface]}
+                              isDesktop={isDesktop}
+                              snapshot={snapshot}
+                              engine={engine}
+                              compiler={compiler}
+                              sourceSync={sourceSync}
+                              healthConnect={healthConnect}
+                              githubClientId={githubClientId}
+                              sharePrompt={sharePrompt}
+                              openVerification={openVerification}
+                              homeWidget={homeWidget}
+                              go={go}
+                            />
+                          </BoardScroll.Provider>
+                        </PanelBack.Provider>
                       )}
                     </View>
                   </Content>
@@ -658,7 +694,7 @@ function Workspace({
               );
             })}
           </View>
-          {snapshot && !detail && (
+          {snapshot && !detail && !keyboardOpen && (
             <View
               className={isDesktop ? "md:hidden" : undefined}
               onLayout={({ height }) => setTabHeight(height)}
@@ -669,7 +705,9 @@ function Workspace({
         </View>
         <Toaster
           closeButton
-          insets={{ bottom: surface === "chat" ? footerHeight : detail ? 0 : tabHeight }}
+          insets={{
+            bottom: surface === "chat" ? footerHeight : detail || keyboardOpen ? 0 : tabHeight,
+          }}
         />
       </View>
     </SignalModeProvider>
@@ -688,7 +726,9 @@ export function OneApp(props: OneAppProps) {
           value={props.platformKind === "mobile" ? { allowFontScaling: false } : {}}
         >
           <ReducedMotion.Provider value={props.reducedMotion ?? true}>
-            <Workspace {...props} />
+            <MobileKeyboard.Provider value={props.platformKind === "mobile"}>
+              <Workspace {...props} />
+            </MobileKeyboard.Provider>
           </ReducedMotion.Provider>
         </CanvasTextContext.Provider>
       </CodexProvider>

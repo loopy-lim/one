@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useBoardTarget } from "../primitives/boardScroll";
+import { usePanelBack } from "../primitives/panelBack";
 import type {
   AppSnapshot,
   HydratedArtifact,
@@ -13,7 +15,7 @@ import {
 import { measurement } from "@one/core-client/metricDisplay";
 import { activityState, executeActivity } from "@one/core-client/activity";
 import { quickLog } from "@one/core-client/homeWidget";
-import { Button, Input, submitOnEnter } from "../primitives/Controls";
+import { Button, Input } from "../primitives/Controls";
 import { Reveal } from "../primitives/Reveal";
 import { Badge, Separator, toast } from "@unikit-bridge/ui";
 import { Text, View } from "@unikit-bridge/ui/primitives";
@@ -28,13 +30,81 @@ function parseValue(input: string) {
 }
 
 export function DailyQuickBar({ item, engine }: { item: HydratedArtifact; engine: Engine }) {
-  const query = resolveQuery(item.artifact.view, item);
+  const [selected, setSelected] = useState<string>();
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  function input(key: string) {
+    return {
+      value: drafts[key] ?? "",
+      change: (value: string) => setDrafts((old) => ({ ...old, [key]: value })),
+    };
+  }
+  usePanelBack(!!selected, () => setSelected(undefined));
+  if (item.artifact.view.id !== "metric-grid")
+    return <DailyEntry item={item} engine={engine} input={input("single")} />;
+  const metrics = item.artifact.queries.filter(({ metricKey }) => dailyMetricByKey(metricKey));
+  if (!metrics.length) return null;
+  return (
+    <View className="gap-2 border-t border-border pt-2">
+      <View className="flex-row flex-wrap items-center gap-2">
+        <Text className="text-sm font-medium text-muted-foreground">오늘 기록</Text>
+        {metrics.map(({ metricKey }) => {
+          const title = dailyMetricByKey(metricKey)!.title.replace(/^오늘 /, "");
+          return (
+            <Button
+              key={metricKey}
+              size="sm"
+              aria-expanded={selected === metricKey}
+              accessibilityLabel={`${title} 기록`}
+              variant={selected === metricKey ? "secondary" : "outline"}
+              onPress={() => setSelected(selected === metricKey ? undefined : metricKey)}
+            >
+              {title}
+            </Button>
+          );
+        })}
+      </View>
+      {metrics.map(
+        ({ id, metricKey }) =>
+          metricKey === selected && (
+            <DailyEntry
+              key={metricKey}
+              item={item}
+              engine={engine}
+              queryId={id}
+              input={input(metricKey)}
+            />
+          ),
+      )}
+    </View>
+  );
+}
+
+function DailyEntry({
+  item,
+  engine,
+  queryId,
+  input,
+}: {
+  item: HydratedArtifact;
+  engine: Engine;
+  queryId?: string;
+  input: { value: string; change: (value: string) => void };
+}) {
+  const target = useBoardTarget(!!queryId);
+  const query = queryId ? item.hydratedQueries[queryId] : resolveQuery(item.artifact.view, item);
   const spec = query && dailyMetricByKey(query.metricKey);
-  const [draft, setDraft] = useState<string>();
+  const [editing, setEditing] = useState(false);
+  const draft = editing ? input.value : undefined;
+  function clear() {
+    input.change("");
+    setEditing(false);
+  }
   const [showHistory, setShowHistory] = useState(false);
-  if (!spec || item.artifact.view.id === "metric-grid") return null;
+  usePanelBack(showHistory, () => setShowHistory(false));
+  usePanelBack(editing, () => setEditing(false));
+  if (!spec) return null;
   const { key, title, unit, steps } = spec;
-  const history = activityState(item)?.history ?? [];
+  const history = queryId ? [] : (activityState(item)?.history ?? []);
   const latest = query.timeSeries.at(-1);
   const current = () => (latest?.date === localTodayIso() ? latest.value : 0);
   const connected = engine.snapshot?.sources.some(
@@ -59,25 +129,36 @@ export function DailyQuickBar({ item, engine }: { item: HydratedArtifact; engine
   async function save(value: number | undefined) {
     if (value == null) return toast.error("0 이상의 숫자를 입력해 주세요.");
     const sample = buildDailySample(key, value);
-    const next = await engine.mutate(
+    const next = await engine.run(
       () => engine.client.ingestSamples({ samples: [sample], runTriggers: true }),
-      `${title} · ${measurement(sample.value, unit)} 기록했습니다.`,
+      engine.setSnapshot,
     );
-    if (next) setDraft(undefined);
+    if (next) clear();
   }
 
   return (
-    <View className="gap-2">
+    <View ref={target} className="gap-2">
+      {queryId && draft === undefined && (
+        <Text className="text-sm text-muted-foreground">{`오늘 ${measurement(current(), unit)}`}</Text>
+      )}
       <View className="flex-row flex-wrap items-center gap-2">
         {steps.map((step, index) => (
           <Button
             key={step.label}
             variant="secondary"
             className="grow rounded-xl px-2"
-            disabled={engine.busy && item.artifact.queries.length !== 1}
+            disabled={
+              draft !== undefined || (engine.busy && !queryId && item.artifact.queries.length !== 1)
+            }
             onPress={() =>
-              item.artifact.queries.length === 1
-                ? engine.record(() => quickLog(engine.client, item.artifact.id, index))
+              queryId || item.artifact.queries.length === 1
+                ? engine.record(() =>
+                    quickLog(
+                      engine.client,
+                      item.artifact.id,
+                      queryId ? { metricKey: key, index } : index,
+                    ),
+                  )
                 : save(current() + step.delta)
             }
           >
@@ -89,9 +170,9 @@ export function DailyQuickBar({ item, engine }: { item: HydratedArtifact; engine
           className="grow rounded-xl px-2"
           disabled={engine.busy}
           aria-expanded={draft !== undefined}
-          onPress={() => setDraft(draft === undefined ? "" : undefined)}
+          onPress={() => (editing ? clear() : setEditing(true))}
         >
-          {draft !== undefined ? "닫기" : "직접 입력"}
+          {editing ? "취소" : "직접 입력"}
         </Button>
       </View>
       {!!history.length && (
@@ -134,10 +215,10 @@ export function DailyQuickBar({ item, engine }: { item: HydratedArtifact; engine
               accessibilityLabel={`${title} 합계 (${unit})`}
               inputMode="decimal"
               value={draft}
-              onChangeText={setDraft}
-              onKeyDown={submitOnEnter(() => {
-                if (!engine.busy && draft.trim()) void save(parseValue(draft));
-              })}
+              onChangeText={input.change}
+              onSubmitText={(value = draft) => {
+                if (!engine.busy && value.trim()) void save(parseValue(value));
+              }}
               placeholder={`오늘 합계 (${unit})`}
             />
             <Button
