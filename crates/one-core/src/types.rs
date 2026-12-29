@@ -88,6 +88,21 @@ pub struct RemoveUserPolicyInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
+pub struct ActivityActionInput {
+    pub artifact_id: String,
+    pub request_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityTrialInput {
+    pub recipe_json: String,
+    pub parent_id: String,
+    pub requests_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
+#[serde(rename_all = "camelCase")]
 pub struct WidgetChatInput {
     pub recipe_json: String,
     pub parent_id: String,
@@ -271,6 +286,7 @@ pub struct HydratedQueryResult {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HydratedArtifact {
+    pub activity_state_json: Option<String>,
     pub artifact: GrowthArtifact,
     pub hydrated_queries: BTreeMap<String, HydratedQueryResult>,
     pub can_rollback: bool,

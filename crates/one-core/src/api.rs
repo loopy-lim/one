@@ -223,7 +223,7 @@ impl Plan {
 }
 
 impl Engine {
-    fn api_transaction<T>(
+    pub(crate) fn api_transaction<T>(
         &mut self,
         apply: bool,
         work: impl FnOnce(&mut Self) -> Result<T>,

@@ -61,15 +61,32 @@ export function drawDesign(design: Design, q: HydratedQueryResult) {
   const values = q.timeSeries.slice(-30).map((p) => p.value);
   const peak = Math.max(0.01, ...values);
   const low = Math.min(...values, peak);
+  const ring = design.layers.find((layer) => layer.kind === "ring");
+  const theme = detectThemeId(design);
+  const preset = theme ? themedDesign(theme, !!ring) : signatureDesign(!!ring, design.background === "#EEF3EE");
+  const builtIn = design.background === preset.background && design.layers.length === preset.layers.length &&
+    preset.layers.every((layer, i) => {
+      const actual = design.layers[i]!;
+      return layer.kind === actual.kind && layer.x === actual.x && layer.y === actual.y &&
+        layer.w === actual.w && layer.h === actual.h && layer.color === actual.color;
+    });
+  const goal = builtIn && ring && q.unit !== "%" && q.targetValue && q.targetValue > 0 ? q.targetValue : undefined;
+  const completed = goal !== undefined && q.currentValue >= goal;
   const labels = {
     value: `${amount(q.currentValue, q.unit)}${q.unit === "%" ? "%" : ""}`,
     unit: q.unit === "%" ? "" : unitLabel(q.unit),
-    delta: changeLabel(q),
+    delta: goal ? (completed ? "목표 달성" : `목표 ${amount(goal, q.unit)}${unitLabel(q.unit)}`)
+      : builtIn && !q.timeSeries.length ? "기록 전" : builtIn && !q.hasComparison ? "기록 중" : changeLabel(q),
     date: q.timeSeries.at(-1)?.date ?? "기록 없음",
   };
+  const percent: Layer | undefined = goal && ring ? {
+    kind: "delta", x: ring.x + ring.w * 0.2, y: ring.y + ring.h * 0.38,
+    w: ring.w * 0.6, h: ring.h * 0.24, color: ring.color, bold: true,
+  } : undefined;
+  const layers = percent ? [...design.layers, percent] : design.layers;
   return {
     background: design.background,
-    layers: design.layers.map((layer) => {
+    layers: layers.map((layer) => {
       const { kind, w, h } = layer;
       if (kind === "bars" || kind === "line")
         return {
@@ -87,7 +104,9 @@ export function drawDesign(design: Design, q: HydratedQueryResult) {
           ),
         };
       if (kind === "rect") return layer;
-      const text = kind === "text" ? (layer.text ?? "") : labels[kind];
+      const text = layer === percent && goal
+        ? `${completed ? 100 : Math.min(99, Math.round(q.currentValue / goal * 100))}%`
+        : kind === "text" ? (layer.text ?? "") : labels[kind];
       const em = Array.from(text).reduce(
         (sum, c) => sum + (c.charCodeAt(0) > 255 ? 1.05 : 0.64),
         0,

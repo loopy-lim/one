@@ -28,9 +28,17 @@ pub(crate) fn daily_points(
     end: NaiveDate,
 ) -> Result<DailyPoints> {
     let samples = engine.store.samples_in_range(&metric.key, start, end)?;
+    let manual_days: BTreeSet<_> = samples
+        .iter()
+        .filter(|row| metric.source == Source::Daily.as_str() && row.id.starts_with("daily:"))
+        .map(|row| row.day)
+        .collect();
     let per_day = Aggregation::parse(&metric.default_aggregation).unwrap_or(Aggregation::Latest);
     let mut by_day: BTreeMap<NaiveDate, Vec<f64>> = BTreeMap::new();
     for sample in samples {
+        if sample.id.starts_with("seed:") && manual_days.contains(&sample.day) {
+            continue;
+        }
         if filter.is_none_or(|filter| allows(filter, &sample.dimensions)) {
             by_day.entry(sample.day).or_default().push(sample.value);
         }
@@ -89,7 +97,12 @@ fn resolve_query(
 ) -> Result<HydratedQueryResult> {
     let metric = engine.catalog_item(&spec.metric_key)?;
     let range_days = i64::from(spec.range_days.clamp(1, crate::compiler::MAX_RANGE_DAYS));
-    let end = engine.today();
+    let daily = metric.source == Source::Daily.as_str() || metric.source == "activity";
+    let end = if daily {
+        engine.local_today()
+    } else {
+        engine.today()
+    };
     let start = end - Duration::days(range_days - 1);
     let filter = spec.dimension_filter.as_ref();
     let points = daily_points(
@@ -104,7 +117,39 @@ fn resolve_query(
     let aggregation = Aggregation::parse(&spec.aggregation).unwrap_or_else(|| {
         Aggregation::parse(&metric.default_aggregation).unwrap_or(Aggregation::Latest)
     });
-    let (current, previous) = window_values(&current_window, &previous_window, aggregation);
+    let window_hours = (metric.source == "activity")
+        .then(|| crate::activity::Activity::hours(artifact))
+        .flatten();
+    let awaiting_today = daily
+        && aggregation == Aggregation::Latest
+        && current_window.last().is_none_or(|point| point.0 != end);
+    let collection = metric.source == "activity"
+        && crate::activity::Activity::from_artifact(artifact).is_some_and(|spec| spec.collection());
+    let (current, previous) = if collection {
+        (
+            engine
+                .store
+                .entries(&metric.key)?
+                .iter()
+                .filter(|e| !e.done)
+                .count() as f64,
+            0.0,
+        )
+    } else if let Some(hours) = window_hours {
+        (
+            crate::activity::window_total(engine, &metric.key, hours, chrono::Utc::now())?,
+            0.0,
+        )
+    } else if awaiting_today {
+        (0.0, 0.0)
+    } else {
+        window_values(&current_window, &previous_window, aggregation)
+    };
+    let current_window = if window_hours.is_some() || collection {
+        vec![(end, current)]
+    } else {
+        current_window
+    };
     let current_values: Vec<f64> = current_window.iter().map(|point| point.1).collect();
     let baseline = mean(&current_values);
     let z = current_window
@@ -140,23 +185,30 @@ fn resolve_query(
     } else {
         Vec::new()
     };
-    let has_comparison = !current_window.is_empty()
+    let has_comparison = !collection
+        && window_hours.is_none()
+        && !awaiting_today
+        && !current_window.is_empty()
         && (!previous_window.is_empty()
             || (aggregation == Aggregation::Latest && current_window.len() > 1))
         && (previous != 0.0 || metric.unit == "%");
-    let summary = summarize(
-        engine,
-        &metric,
-        &SummaryInput {
-            aggregation,
-            range_days: range_days as u32,
-            current,
-            previous,
-            has_comparison,
-            group_count: grouped_series.len(),
-            window: &current_window,
-        },
-    )?;
+    let summary = if let Some(hours) = window_hours {
+        format!("최근 {hours}시간 · {} {}", round2(current), metric.unit)
+    } else {
+        summarize(
+            engine,
+            &metric,
+            &SummaryInput {
+                aggregation,
+                range_days: range_days as u32,
+                current,
+                previous,
+                has_comparison,
+                group_count: grouped_series.len(),
+                window: &current_window,
+            },
+        )?
+    };
     Ok(HydratedQueryResult {
         query_id: spec.id.clone(),
         metric_key: metric.key.clone(),
@@ -460,7 +512,25 @@ impl Engine {
             };
             display.title = format!("{label} · {}", display.title);
         }
+        let activity_state_json = if let Some(spec) =
+            crate::activity::Activity::from_artifact(artifact)
+        {
+            let query = &artifact.queries[0];
+            Some(spec.state(
+                self,
+                &query.metric_key,
+                hydrated_queries[&query.id].current_value,
+            )?)
+        } else if let [query] = artifact.queries.as_slice()
+            && query.metric_key.starts_with("daily.")
+        {
+            let history = self.store.recent_actions(&query.metric_key)?;
+            Some(serde_json::json!({"history":history,"entries":[],"value":hydrated_queries[&query.id].current_value}).to_string())
+        } else {
+            None
+        };
         Ok(HydratedArtifact {
+            activity_state_json,
             artifact: display,
             hydrated_queries,
             can_rollback: artifact.status == Status::Active.as_str()
@@ -498,7 +568,9 @@ impl Engine {
                     pinned.push(self.hydrate_artifact(&artifact)?);
                 }
                 (Some(Status::Active), Some(SurfaceTarget::OsWidget)) => {
-                    os_widgets.push(self.hydrate_artifact(&artifact)?);
+                    let mut standalone = self.hydrate_artifact(&artifact)?;
+                    standalone.artifact.parent_artifact_id = None;
+                    os_widgets.push(standalone);
                 }
                 (Some(Status::Proposed) | Some(Status::PatchPending), _) => {
                     auto_feed.push(self.hydrate_artifact(&artifact)?);
@@ -676,7 +748,20 @@ impl Engine {
                 "artifact '{artifact_id}' is already archived"
             )));
         }
-        self.archive(artifact_id)?;
+        if artifact.status == Status::Active.as_str() {
+            let mut removed = vec![artifact.clone()];
+            removed.extend(self.store.artifacts()?.into_iter().filter(|item| {
+                item.status == Status::PatchPending.as_str()
+                    && item.parent_artifact_id.as_deref() == Some(artifact_id)
+            }));
+            for item in &mut removed {
+                item.status = Status::Archived.as_str().into();
+                item.slot_order = None;
+            }
+            self.store_artifact_updates_atomic(&removed.iter().collect::<Vec<_>>())?;
+        } else {
+            self.archive(artifact_id)?;
+        }
         if reject_pattern {
             self.apply_user_policy(&ApplyUserPolicyInput {
                 action_type: PolicyAction::RejectPattern.as_str().to_string(),

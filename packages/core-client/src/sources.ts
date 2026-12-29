@@ -68,7 +68,9 @@ export async function syncGithub(
     const collected = await githubReading(settings, deps);
     await client.connectSource({ source: "github", seedDays: 0 });
     await client.ingestSamples({ samples: collected.samples, runTriggers: true });
-    const detail = `${collected.repos.length}개 저장소 · ${collected.days}일 · 기록 ${collected.samples.length}건`;
+    const detail = collected.repos.length
+      ? `${collected.repos.length}개 저장소 · ${collected.days}일 · 기록 ${collected.samples.length}건`
+      : `최근 ${collected.days}일 동안 커밋·병합 활동이 없어요.`;
     const snapshot = await record(client, "github", "accepted", detail);
     return { source: "github", outcome: "accepted", detail, snapshot };
   } catch (error) {

@@ -58,8 +58,21 @@ struct WidgetRecipe {
     chart: String,
     goal: Option<f64>,
     compare: Option<String>,
+    #[serde(default)]
+    extra_metrics: Vec<String>,
     layout: Option<Vec<Vec<LayoutBlock>>>,
     canvas: Option<CanvasDesign>,
+    activity: Option<crate::activity::Activity>,
+    condition: Option<Condition>,
+}
+
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct Condition {
+    op: String,
+    value: f64,
+    color: String,
+    notify: bool,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -181,6 +194,14 @@ fn widget_proposal(
             .ok_or_else(|| format!("연결되지 않은 지표: {key}"))
     };
     let metric = connected(recipe.metric.trim())?;
+    if (metric.source == "activity" && recipe.activity.is_none())
+        || recipe
+            .compare
+            .as_deref()
+            .is_some_and(|k| k.trim().starts_with("activity-"))
+    {
+        return Err("직접 만든 기록은 새 위젯에서 공유를 선택하세요.".into());
+    }
     let query = |id: &str, key: &str, aggregation: &str| MetricQuerySpec {
         id: id.into(),
         metric_key: key.into(),
@@ -189,12 +210,39 @@ fn widget_proposal(
         group_by: None,
         dimension_filter: None,
     };
+    if recipe.chart != "stats" && !recipe.extra_metrics.is_empty() {
+        return Err("여러 지표는 묶음 카드로만 표시할 수 있습니다.".into());
+    }
     let mut queries = vec![query("q1", &metric.key, &recipe.aggregation)];
     let mut view = match (
         recipe.chart.as_str(),
         recipe.goal,
         recipe.compare.as_deref().map(str::trim),
     ) {
+        ("stats", None, None) => {
+            if !(1..=3).contains(&recipe.extra_metrics.len()) || recipe.condition.is_some() {
+                return Err("묶음 카드는 조건 없이 지표 2~4개를 선택하세요.".into());
+            }
+            let mut grid = templates::stat_card(title, &metric.unit);
+            grid.id = "metric-grid".into();
+            grid.props
+                .insert("label".into(), metric.display_name.clone());
+            for key in &recipe.extra_metrics {
+                let other = connected(key.trim())?;
+                if other.source == "activity" || queries.iter().any(|q| q.metric_key == other.key) {
+                    return Err("연결된 서로 다른 지표를 선택하세요.".into());
+                }
+                let id = format!("q{}", queries.len() + 1);
+                queries.push(query(&id, &other.key, &other.default_aggregation));
+                grid.children.push(crate::types::A2UIChildNode {
+                    id: format!("stat-{id}"),
+                    component: grid.component.clone(),
+                    props: BTreeMap::from([("title".into(), other.display_name)]),
+                    data_bindings: BTreeMap::from([("primary".into(), format!("$queries.{id}"))]),
+                });
+            }
+            grid
+        }
         ("stat", None, None) => templates::stat_card(title, &metric.unit),
         ("calendar", None, None) => templates::heatmap(title, &metric.unit),
         ("ring", Some(goal), None)
@@ -218,6 +266,38 @@ fn widget_proposal(
         }
         _ => return Err("차트 종류와 기간, 목표 또는 비교 지표를 확인하세요.".into()),
     };
+    if let Some(rule) = recipe.condition {
+        if !matches!(rule.op.as_str(), "gte" | "lte" | "gt" | "lt" | "eq")
+            || !rule.value.is_finite()
+            || rule.color.len() != 7
+            || !rule.color.starts_with('#')
+            || !rule.color[1..].bytes().all(|c| c.is_ascii_hexdigit())
+        {
+            return Err("비교 조건과 강조색을 확인하세요.".into());
+        }
+        view.props.insert(
+            "condition".into(),
+            serde_json::to_string(&rule).map_err(|e| e.to_string())?,
+        );
+    }
+    if let Some(activity) = recipe.activity {
+        if metric.source != "activity" || queries.len() != 1 {
+            return Err("기록 버튼은 직접 만든 기록에만 사용할 수 있습니다.".into());
+        }
+        if activity.needs_latest() && recipe.aggregation != "latest" {
+            return Err("목록과 완료 상태는 현재 값만 표시할 수 있습니다.".into());
+        }
+        if activity.hours.is_some()
+            && (!matches!(recipe.chart.as_str(), "stat" | "ring")
+                || !matches!(recipe.aggregation.as_str(), "sum" | "latest"))
+        {
+            return Err("시간별 기록 합계는 숫자와 목표 링으로 표시할 수 있습니다.".into());
+        }
+        view.props.insert(
+            "activity".into(),
+            serde_json::to_string(&activity).map_err(|e| e.to_string())?,
+        );
+    }
     if let Some(canvas) = recipe.canvas {
         if recipe.layout.is_some() || !matches!(recipe.chart.as_str(), "stat" | "ring" | "calendar")
         {
@@ -669,9 +749,72 @@ impl Engine {
         &mut self,
         input: crate::types::WidgetChatInput,
     ) -> Result<crate::types::HydratedArtifact> {
+        self.widget_with_trials(input, Vec::new())
+    }
+
+    pub(crate) fn trial_activity(
+        &mut self,
+        input: crate::types::ActivityTrialInput,
+    ) -> Result<crate::types::HydratedArtifact> {
         use crate::engine::invalid;
-        let recipe =
+        if input.requests_json.len() > 65536 {
+            return Err(invalid("체험을 다시 시작하세요."));
+        }
+        let trials: Vec<(crate::activity::Request, i64)> =
+            serde_json::from_str(&input.requests_json)
+                .map_err(|_| invalid("체험 동작을 확인하세요."))?;
+        if trials.len() > 50 {
+            return Err(invalid(
+                "체험은 50번까지 가능합니다. 초기화한 뒤 다시 시도하세요.",
+            ));
+        }
+        self.widget_with_trials(
+            crate::types::WidgetChatInput {
+                recipe_json: input.recipe_json,
+                parent_id: input.parent_id,
+                apply: false,
+            },
+            trials,
+        )
+    }
+
+    fn widget_with_trials(
+        &mut self,
+        input: crate::types::WidgetChatInput,
+        trials: Vec<(crate::activity::Request, i64)>,
+    ) -> Result<crate::types::HydratedArtifact> {
+        use crate::engine::invalid;
+        let mut recipe: serde_json::Value =
             serde_json::from_str(&input.recipe_json).map_err(|e| invalid(e.to_string()))?;
+        if let Some(raw) = recipe.get("activity") {
+            let activity: crate::activity::Activity =
+                serde_json::from_value(raw.clone()).map_err(|e| invalid(e.to_string()))?;
+            return self.api_transaction(input.apply, |engine| {
+                let key =
+                    activity.register(engine, recipe["metric"].as_str().unwrap_or_default())?;
+                let now = chrono::Utc::now();
+                for (request, ms) in trials {
+                    let at = chrono::DateTime::from_timestamp_millis(ms)
+                        .ok_or_else(|| invalid("체험 시각을 확인하세요."))?
+                        .min(now);
+                    activity.execute(engine, &key, request, at)?;
+                }
+                recipe["metric"] = key.into();
+                engine.apply_widget_recipe(input, recipe)
+            });
+        }
+        if !trials.is_empty() {
+            return Err(invalid("체험할 기록 동작이 없습니다."));
+        }
+        self.apply_widget_recipe(input, recipe)
+    }
+
+    fn apply_widget_recipe(
+        &mut self,
+        input: crate::types::WidgetChatInput,
+        recipe: serde_json::Value,
+    ) -> Result<crate::types::HydratedArtifact> {
+        use crate::engine::invalid;
         let mut next = widget_proposal(self, recipe).map_err(invalid)?;
         if !input.parent_id.is_empty() {
             let id = input.parent_id;
@@ -693,6 +836,10 @@ impl Engine {
                 .ok_or_else(|| invalid("버전 번호가 너무 큽니다."))?;
             next.parent_artifact_id = Some(id);
             next.slot_order = parent.slot_order;
+        } else if crate::activity::Activity::from_artifact(&next).is_some()
+            && self.store.artifact(&next.id)?.is_some()
+        {
+            next.id = stable_id("widget", &[&next.id, &self.store.new_activity_key()?]);
         }
         let errors = validate_artifact(self, &next)?;
         if !errors.is_empty() {
@@ -745,6 +892,17 @@ impl Engine {
     ) -> Result<SubmitCompiledOutput> {
         let validated = match parse_artifact(artifact_json, self) {
             Err(error) => Err(vec![error]),
+            Ok(artifact)
+                if artifact
+                    .queries
+                    .iter()
+                    .any(|query| query.metric_key.starts_with("activity-"))
+                    || artifact.view.props.contains_key("activity") =>
+            {
+                Err(vec![
+                    "직접 만든 기록의 수정과 공유는 새 위젯에서 선택하세요.".into(),
+                ])
+            }
             Ok(artifact) => {
                 let mut artifact = artifact;
                 inherit_patch_version(self, &mut artifact);

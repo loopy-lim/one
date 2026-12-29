@@ -46,6 +46,8 @@ export interface GeneratedRustraModule {
   getCompilerPayload(input: Record<string, unknown>): Promise<CompilerPayload>;
   apiReading(input: Required<Parameters<OneEngineClient["apiReading"]>[0]>):Promise<AppSnapshot>;
   apiWidget(input: import("./contract").ApiWidgetInput): Promise<{item: HydratedArtifact}>;
+  activityAction: OneEngineClient["activityAction"];
+  trialActivity(input: Parameters<OneEngineClient["trialActivity"]>[0]): Promise<{item: HydratedArtifact}>;
   widgetChat(input: { recipeJson: string; parentId: string; apply: boolean }): Promise<{ item: HydratedArtifact }>;
   submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
   getCompilerState(input: Record<string, unknown>): Promise<CompilerState>;
@@ -130,6 +132,14 @@ export function bindRustraClient(mod: GeneratedRustraModule): OneEngineClient {
     async apiWidget(input) {
       await ready();
       return (await mod.apiWidget(input)).item;
+    },
+    async activityAction(input) {
+      await ready();
+      return mod.activityAction(input);
+    },
+    async trialActivity(input) {
+      await ready();
+      return (await mod.trialActivity(input)).item;
     },
     async widgetChat(input) {
       await ready();

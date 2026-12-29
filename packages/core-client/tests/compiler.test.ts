@@ -185,6 +185,8 @@ function fakeClient(options: FakeClientOptions = {}) {
     apiWidget: unused,
     apiReading: unused,
     widgetChat: unused,
+    activityAction: unused,
+    trialActivity: unused,
     confirmArtifact: unused,
     rollbackArtifact: unused,
     versionHistory: unused,

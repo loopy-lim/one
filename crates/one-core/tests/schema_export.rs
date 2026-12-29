@@ -20,7 +20,15 @@ fn export_schema_writes_the_full_contract_as_valid_json() {
     assert_eq!(schema["schemaVersion"], 1);
     assert_eq!(schema["fieldOrder"], "declaration");
     let commands = schema["commands"].as_array().unwrap();
-    assert_eq!(commands.len(), 28);
+    assert_eq!(commands.len(), 30);
+    assert_eq!(
+        command(&schema, "activityAction")["inputType"],
+        "ActivityActionInput"
+    );
+    assert_eq!(
+        command(&schema, "trialActivity")["inputType"],
+        "ActivityTrialInput"
+    );
 
     let init = command(&schema, "initStore");
     assert_eq!(init["inputType"], "InitStoreInput");

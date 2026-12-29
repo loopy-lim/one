@@ -156,6 +156,7 @@ export interface HydratedQueryResult {
 }
 
 export interface HydratedArtifact {
+  activityStateJson?: string | null;
   artifact: GrowthArtifact;
   hydratedQueries: Record<string, HydratedQueryResult>;
   canRollback: boolean;
@@ -377,6 +378,8 @@ export interface OneEngineClient {
   getCompilerPayload(input: Record<string, never>): Promise<CompilerPayload>;
   apiWidget(input: ApiWidgetInput): Promise<HydratedArtifact>;
   apiReading(input: {metricKey:string; lastSync:string; value:number; disconnect:boolean; sealedInputs?:string; previousInputs?:string}): Promise<AppSnapshot>;
+  activityAction(input: { artifactId: string; requestJson: string }): Promise<AppSnapshot>;
+  trialActivity(input: { recipeJson: string; parentId: string; requestsJson: string }): Promise<HydratedArtifact>;
   widgetChat(input: WidgetChatInput): Promise<HydratedArtifact>;
   submitCompiledArtifact(input: { artifactJson: string }): Promise<SubmitCompiledOutput>;
   getCompilerState(input: Record<string, never>): Promise<CompilerState>;

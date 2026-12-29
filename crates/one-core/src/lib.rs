@@ -1,3 +1,4 @@
+mod activity;
 mod api;
 mod compiler;
 mod compiler_settings;
@@ -23,12 +24,12 @@ use unikit_bridge::prelude::*;
 pub use crate::domain::{COFFEE, COMMITS, FOCUS, HABIT, PRS, READING, SLEEP, STEPS, WATER};
 use crate::engine::Engine;
 use crate::types::{
-    ApiReadingInput, ApiWidgetInput, AppSnapshot, ApplyUserPolicyInput, ArtifactIdInput,
-    CompilerPayload, CompilerState, ConnectSourceInput, DisconnectSourceInput,
-    DismissArtifactInput, EmptyInput, IngestSamplesInput, InitStoreInput, MarkFeedReadInput,
-    ProtectCredentialInput, RecordCompilerRunInput, RecordSourceSyncInput, RemoveUserPolicyInput,
-    ReorderPinnedInput, RestoreVersionInput, SetCredentialInput, SignalModeInput,
-    SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput,
+    ActivityActionInput, ActivityTrialInput, ApiReadingInput, ApiWidgetInput, AppSnapshot,
+    ApplyUserPolicyInput, ArtifactIdInput, CompilerPayload, CompilerState, ConnectSourceInput,
+    DisconnectSourceInput, DismissArtifactInput, EmptyInput, IngestSamplesInput, InitStoreInput,
+    MarkFeedReadInput, ProtectCredentialInput, RecordCompilerRunInput, RecordSourceSyncInput,
+    RemoveUserPolicyInput, ReorderPinnedInput, RestoreVersionInput, SetCredentialInput,
+    SignalModeInput, SimulateGrowthEventInput, SubmitCompiledInput, SubmitCompiledOutput,
     UpdateCompilerSettingsInput, UpdateSourceSettingsInput, VersionHistory, WidgetChatInput,
     WidgetChatOutput,
 };
@@ -189,6 +190,20 @@ pub fn api_reading(input: ApiReadingInput) -> Result<AppSnapshot> {
 }
 
 #[command]
+pub fn activity_action(input: ActivityActionInput) -> Result<AppSnapshot> {
+    with_engine(|engine| engine.activity_action(input))
+}
+
+#[command]
+pub fn trial_activity(input: ActivityTrialInput) -> Result<WidgetChatOutput> {
+    with_engine(|engine| {
+        engine
+            .trial_activity(input)
+            .map(|item| WidgetChatOutput { item })
+    })
+}
+
+#[command]
 pub fn widget_chat(input: WidgetChatInput) -> Result<WidgetChatOutput> {
     with_engine(|engine| {
         engine
@@ -286,6 +301,8 @@ pub fn one_package() -> Package {
                 api_widget,
                 api_reading,
                 widget_chat,
+                activity_action,
+                trial_activity,
                 version_history,
                 restore_version,
                 get_compiler_state,

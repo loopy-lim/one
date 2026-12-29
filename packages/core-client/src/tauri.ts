@@ -45,6 +45,8 @@ function createHttpBridgeClient(baseUrl: string): OneEngineClient {
     getCompilerPayload: (input) => invoke("getCompilerPayload", input),
     apiReading: (input) => invoke("apiReading", input),
     apiWidget: (input) => invoke("apiWidget", input),
+    activityAction: (input) => invoke("activityAction", input),
+    trialActivity: (input) => invoke("trialActivity", input),
     widgetChat: (input) => invoke("widgetChat", input),
     submitCompiledArtifact: (input) => invoke("submitCompiledArtifact", input),
     getCompilerState: (input) => invoke("getCompilerState", input),

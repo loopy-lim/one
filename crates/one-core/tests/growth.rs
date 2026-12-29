@@ -73,6 +73,45 @@ fn sqlite_persists_across_reopen_and_source_record_ids_stay_idempotent() {
 }
 
 #[test]
+fn daily_water_records_replace_the_day_and_reset_without_inventing_samples() {
+    let key = "daily.water.liters";
+    for seed_days in [0, 7] {
+        let mut engine = support::engine();
+        engine.connect_source("daily", seed_days).unwrap();
+        let snapshot = engine.snapshot().unwrap();
+        assert_eq!(support::metric(&snapshot, key).sample_days, seed_days);
+        let water = snapshot
+            .auto_feed
+            .iter()
+            .find(|item| item.artifact.queries[0].metric_key == key)
+            .unwrap();
+        engine.confirm_artifact(&water.artifact.id).unwrap();
+        let day = support::today();
+        let id = format!("daily:{key}:{day}");
+        for value in [0.25, 0.75] {
+            let sample = NormalizedMetricSample {
+                dimensions: BTreeMap::new(),
+                ..support::sample(key, &id, day, value, Some(&id))
+            };
+            engine.ingest_samples(&[sample], false).unwrap();
+            let saved = engine.snapshot().unwrap();
+            assert_eq!(saved.pinned[0].hydrated_queries["q1"].current_value, value);
+            assert_eq!(
+                saved.os_widgets[0].hydrated_queries["q1"].current_value,
+                value
+            );
+        }
+        engine.set_today(day + Duration::days(1));
+        let next = engine.snapshot().unwrap();
+        let ring = &next.pinned[0].hydrated_queries["q1"];
+        assert_eq!(ring.current_value, 0.0);
+        assert!(!ring.has_comparison);
+        assert_eq!(ring.time_series.last().unwrap().value, 0.75);
+        assert_eq!(support::metric(&next, key).sample_days, seed_days.max(1));
+    }
+}
+
+#[test]
 fn disconnect_marks_source_offline_and_unknown_inputs_are_rejected() {
     let mut engine = support::engine();
     assert_eq!(
@@ -168,6 +207,36 @@ fn capability_starters_confirm_and_new_repo_appends_series_without_llm() {
     assert_eq!(query.known_dimensions, ["one-a2ui", "one-core", "one-ui"]);
     assert_eq!(snapshot.evolution_stage, 2);
     assert_eq!(snapshot.auto_feed.len(), 2);
+}
+
+#[test]
+fn removing_a_board_card_retires_only_its_pending_upgrade() {
+    let mut engine = support::engine();
+    engine.connect_source("healthkit", 14).unwrap();
+    let snapshot = engine.snapshot().unwrap();
+    let card = support::only(&snapshot.auto_feed, "MetricStatCard");
+    engine.confirm_artifact(&card.artifact.id).unwrap();
+    engine
+        .simulate_growth_event("advance_maturity_14d")
+        .unwrap();
+    let before = engine.snapshot().unwrap();
+    let patch = support::only(&before.auto_feed, "TrendAgainstBaseline");
+    engine.dismiss_artifact(&card.artifact.id, false).unwrap();
+    let after = engine.snapshot().unwrap();
+    assert!(after.pinned.is_empty());
+    assert!(after.os_widgets.is_empty());
+    assert_eq!(after.auto_feed.len(), before.auto_feed.len() - 1);
+    for remaining in &after.auto_feed {
+        assert_ne!(remaining.artifact.id, patch.artifact.id);
+        assert!(
+            before
+                .auto_feed
+                .iter()
+                .any(|item| item.artifact.id == remaining.artifact.id)
+        );
+    }
+    assert_eq!(after.policies.len(), before.policies.len());
+    assert!(engine.confirm_artifact(&patch.artifact.id).is_err());
 }
 
 #[test]
@@ -617,10 +686,6 @@ fn compile_monthly_report_lands_a_stage_4_composite_in_the_feed() {
 fn os_widgets_mirror_compatible_pinned_artifacts() {
     let mut engine = support::engine();
     engine.connect_source("github", 14).unwrap();
-    let widget_json = support::compiled_json(&engine, |value| {
-        value["id"] = serde_json::json!("widget-1");
-        value["target"] = serde_json::json!("os_widget");
-    });
     let ids: Vec<String> = engine
         .snapshot()
         .unwrap()
@@ -628,6 +693,11 @@ fn os_widgets_mirror_compatible_pinned_artifacts() {
         .iter()
         .map(|h| h.artifact.id.clone())
         .collect();
+    let widget_json = support::compiled_json(&engine, |value| {
+        value["id"] = serde_json::json!("widget-1");
+        value["target"] = serde_json::json!("os_widget");
+        value["parentArtifactId"] = serde_json::json!(ids[0]);
+    });
     for id in &ids {
         engine.confirm_artifact(id).unwrap();
     }
@@ -685,16 +755,19 @@ fn os_widgets_mirror_compatible_pinned_artifacts() {
             .count(),
         1
     );
-    assert_eq!(
-        snapshot
-            .os_widgets
-            .iter()
-            .find(|mirror| mirror.artifact.id == "widget-1")
-            .unwrap()
-            .artifact
-            .slot_order,
-        None
-    );
+    let standalone = snapshot
+        .os_widgets
+        .iter()
+        .find(|mirror| mirror.artifact.id == "widget-1")
+        .unwrap();
+    assert_eq!(standalone.artifact.slot_order, None);
+    assert_eq!(standalone.artifact.parent_artifact_id, None);
+    engine
+        .dismiss_artifact(&standalone.artifact.id, false)
+        .unwrap();
+    let after = engine.snapshot().unwrap();
+    assert_eq!(after.pinned.len(), 3);
+    assert_eq!(after.os_widgets.len(), 2);
 }
 
 #[test]

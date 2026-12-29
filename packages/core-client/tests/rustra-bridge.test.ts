@@ -6,6 +6,10 @@ import { proposeWidget, runCompilerGrowth, widgetPrompt } from "../src/compiler"
 import type { CompilerPayload, SignalMode } from "../src/contract";
 import { createBunOneClient, disposeBunOneClient } from "../src/bun";
 import { connections } from "../src/connections";
+import { buildDailySample } from "../src/daily";
+import { dailyGoal } from "../src/dailyGoal";
+import { activityState, activityOf, executeActivity, type Activity, type ActivityRequest } from "../src/activity";
+import { addStarter, starterOptions } from "../src/starters";
 import { createHash } from 'node:crypto';
 import {discoverOAuth,resolveClientId} from '../src/oauthClients';
 import { webProof, mobileRedirect } from '../src/browserOAuth';
@@ -14,9 +18,9 @@ import { secureClient, OPENROUTER, isProtected, sealForPreview, unavailable } fr
 import { webVault } from "../src/webVault";
 import { probeCompiler } from "../src/compiler";
 import { syncGithub } from "../src/sources";
-import { designOf, signatureDesign } from "../src/design";
+import { designOf, signatureDesign, themedDesign, WIDGET_THEMES } from "../src/design";
 import { saveUsage, usageSamples } from "../src/usage";
-import { homeCard, publishHomeWidget, refreshHomeWidget, type HomeWidget, type WidgetLayout } from "../src/homeWidget";
+import { homeCard, publishHomeWidget, quickLog, refreshHomeWidget, widgetBoardId, type HomeWidget, type WidgetLayout } from "../src/homeWidget";
 
 const tempDir = mkdtempSync(join(tmpdir(), "one-rustra-bridge-"));
 const dbPath = join(tempDir, "one.sqlite");
@@ -28,6 +32,250 @@ afterAll(async () => {
 });
 
 describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
+  test("custom measurements preview without writes and execute only declared actions across restarts", async () => {
+    const path = join(tempDir, "actions.sqlite");
+    const initial = await client.initStore({ dbPath: path });
+    const activity = { name: "유약 배합", unit: "g", actions: [
+      { label: "한 스푼", op: "add", value: 12.5 }, { label: "덜기", op: "add", value: -3 },
+      { label: "입력", op: "input" }, { label: "비우기", op: "set", value: 0 },
+    ] };
+    const recipe = { metric: "$new", title: "오늘의 배합", activity, aggregation: "latest", days: 7, chart: "ring", goal: 100 };
+    const input = { recipeJson: JSON.stringify(recipe), apply: false, parentId: null };
+    const preview = await client.widgetChat(input);
+    expect(preview.hydratedQueries.q1!.currentValue).toBe(0);
+    expect((await client.getSnapshot({})).sources).toEqual(initial.sources);
+    const saved = await client.widgetChat({ ...input, apply: true });
+    const id = saved.artifact.id;
+    const home = { selected: async () => [id], select: async () => "", publish: async () => {} };
+    const state = await client.getSnapshot({});
+    expect(homeCard(state.osWidgets[0]!)?.quick).toBe("한 스푼 +12.5g");
+    await Promise.all([quickLog(client, id, 0, home), quickLog(client, id, 0), quickLog(client, id, 1)]);
+    const reloaded = await client.initStore({ dbPath: path });
+    expect(reloaded.pinned[0]!.hydratedQueries.q1!.currentValue).toBe(22);
+    await expect(quickLog(client, id, 1, home)).rejects.toThrow();
+    await expect(quickLog(client, id, 0, home, undefined, "한 스푼 +3g")).rejects.toThrow();
+    await expect(quickLog(client, id, 2, undefined, 0.001)).rejects.toThrow("소수 둘째 자리");
+    expect((await client.getSnapshot({})).pinned[0]!.hydratedQueries.q1!.currentValue).toBe(22);
+    expect((await quickLog(client, id, 2, undefined, 39.5)).pinned[0]!.hydratedQueries.q1!.currentValue).toBe(39.5);
+    expect((await quickLog(client, id, 3)).pinned[0]!.hydratedQueries.q1!.currentValue).toBe(0);
+    for (const invalid of [{ ...activity, actions: [{ op: "run", label: "실행" }] }, { ...activity, hours: 2 }, { ...activity, actions: [] }]) {
+      await expect(client.widgetChat({ ...input, apply: true, recipeJson: JSON.stringify({ ...recipe, activity: invalid }) })).rejects.toThrow();
+    }
+    const timed = { ...activity, hours: 3, actions: activity.actions.slice(0, 3) };
+    const window = await client.widgetChat({ ...input, apply: true, recipeJson: JSON.stringify({ ...recipe, activity: timed }) });
+    const key = window.artifact.queries[0]!.metricKey;
+    await expect(client.ingestSamples({ samples: [{ id: "old", timestamp: new Date(Date.now()-4*3600000).toISOString(), metricKey: key, value: 40, dimensions: {}, sourceRecordId: "old" }], runTriggers: false })).rejects.toThrow();
+    const past=await client.trialActivity({recipeJson:JSON.stringify({...recipe,activity:timed}),parentId:'',requestsJson:JSON.stringify([[{op:'press',index:2,value:40},Date.now()-4*3600000],[{op:'press',index:0},Date.now()-100]])});
+    expect(activityState(past)?.value).toBe(12.5);
+    await quickLog(client, window.artifact.id, 0);
+    const updated = await quickLog(client, window.artifact.id, 2, undefined, 5);
+    expect(updated.pinned.find((x) => x.artifact.id === window.artifact.id)?.hydratedQueries.q1?.currentValue).toBe(17.5);
+  });
+
+  test("separate by default, explicitly linked records undo resets and survive version changes", async () => {
+    const store = { dbPath: join(tempDir,"separate.sqlite") };
+    const empty = await client.initStore(store);
+    const activity: Activity = { name: "포장", unit: "개", notifyAt: 20, actions: [
+      {label:"한 묶음",op:"add",value:5}, {label:"초기화",op:"set",value:0}, {label:"입력",op:"input"}
+    ] };
+    const base = {title: "포장", metric:"$new",activity,aggregation:"latest",days:7,chart:"ring",goal:50};
+    const create = (recipe:object,parentId:string|null=null)=>client.widgetChat({recipeJson:JSON.stringify(recipe),apply:true,parentId});
+    const trial = (recipe:object,requests:ActivityRequest[])=>client.trialActivity({recipeJson:JSON.stringify(recipe),parentId:"",requestsJson:JSON.stringify(requests.map(r=>[r,Date.now()]))});
+    const press = {op:"press",index:0} as const;
+    expect(activityState(await trial(base,[press,press]))?.value).toBe(10);
+    expect(await client.getSnapshot({})).toEqual(empty);
+    const a=await create(base), b=await create(base);
+    const key=a.artifact.queries[0]!.metricKey;
+    expect(b.artifact.queries[0]!.metricKey).not.toBe(key);
+    const shared={...base,title:"같은 기록",metric:key,goal:80};
+    const c=await create(shared);
+    const run=(id:string,request:ActivityRequest)=>executeActivity(client,id,request);
+    const read=async()=> (await client.getSnapshot({})).pinned.map(i=>activityState(i)?.value);
+    await Promise.all(Array.from({length:10},()=>run(a.artifact.id,press)));
+    expect(await read()).toEqual([50,0,50]);
+    const reset={op:'press',index:1} as const;
+    expect(activityState(await trial(shared,[reset]))?.value).toBe(0);
+    expect(await read()).toEqual([50,0,50]);
+    await run(c.artifact.id,reset);
+    await client.initStore(store);
+    expect(await read()).toEqual([0,0,0]);
+    await expect(run(a.artifact.id,{op:'undo',id:'stale'})).rejects.toThrow();
+    await run(a.artifact.id,{op:'undo'});
+    expect(await read()).toEqual([50,0,50]);
+    const revised=await create({...base,metric:key,activity:{...activity,position:'top',actions:[{label:'박스',op:'add',value:7}]}},a.artifact.id);
+    await expect(run(a.artifact.id,press)).rejects.toThrow();
+    await run(revised.artifact.id,press);
+    const restored=await client.restoreVersion({artifactId:revised.artifact.id,versionId:a.artifact.id});
+    expect(activityOf(restored.pinned[0]!)?.actions).toEqual(activity.actions);
+    expect(await read()).toEqual([57,0,57]);
+    const failingHome={selected:async()=>[a.artifact.id],publish:async()=>{throw Error('offline')},select:async()=>'',onDisplayError:()=>{displayErrors++}};
+    let displayErrors=0;
+    await quickLog(client,a.artifact.id,0,failingHome);
+    expect(displayErrors).toBe(1);
+    expect(await read()).toEqual([62,0,62]);
+    await expect(create({...shared,activity:{...activity,unit:'분'}})).rejects.toThrow();
+    await expect(create({...base,activity:{...activity,actions:[{op:'post',label:'전송'}]}})).rejects.toThrow();
+    expect((await client.getSnapshot({})).sources.filter(s=>s.source==='activity')).toHaveLength(2);
+  });
+
+  test("text, dates, lists, daily status and timers use the same isolated reversible commands",async()=>{
+    const store={dbPath:join(tempDir,'items.sqlite')};
+    await client.initStore(store);
+    const recipe=(kind:string,ops:string[])=>JSON.stringify({title:kind,metric:'$new',days:7,aggregation:'latest',chart:'stat',activity:{name:kind,unit:kind==='timer'?'분':'개',kind,actions:ops.map(op=>({op,label:op}))}});
+    const create=async(kind:string,ops:string[])=> (await client.widgetChat({recipeJson:recipe(kind,ops),apply:true,parentId:null})).artifact.id;
+    const act=async(id:string,request:ActivityRequest)=>activityState((await executeActivity(client,id,request)).pinned.find(i=>i.artifact.id===id)!)!;
+    const list=await create('list',['append']);
+    const memo=await create('text',['append']);
+    const date=await create('date',['append']);
+    const append=(text:string)=>({op:'press',index:0,text} as const);
+    const entry=(await act(list,append('준비물'))).entries[0]!;
+    await expect(act(memo,{op:'delete',id:entry.id})).rejects.toThrow();
+    expect((await act(list,{op:'edit',id:entry.id,text:'새 항목'})).entries[0]?.text).toBe('새 항목');
+    expect((await act(list,{op:'toggle',id:entry.id})).value).toBe(0);
+    expect((await act(list,{op:'delete',id:entry.id})).entries).toEqual([]);
+    await client.initStore(store);
+    expect((await act(list,{op:'undo'})).entries[0]).toMatchObject({text:'새 항목',done:true});
+    expect((await act(list,{op:'undo'})).value).toBe(1);
+    await act(memo,append('local-only-비공개-문장'));
+    await expect(act(date,append('2026-02-31'))).rejects.toThrow();
+    expect((await act(date,append('2028-02-29'))).entries).toHaveLength(1);
+    const state=await client.initStore(store);
+    expect(JSON.stringify(await client.getCompilerPayload({}))).not.toContain('local-only-비공개-문장');
+    expect(JSON.stringify(state.osWidgets.map(homeCard))).not.toContain('local-only-비공개-문장');
+    const original=state.pinned.find(i=>i.artifact.id===memo)!.artifact;
+    const changed={...original,id:'invalid-copy',target:'app_autofeed',status:'proposed',slotOrder:null,view:{...original.view,props:{...original.view.props,activity:JSON.stringify(JSON.parse(recipe('list',['append'])).activity)}}};
+    for (const raw of [changed,{oneWidgetV1:{...JSON.parse(recipe('list',['append'])),metric:original.queries[0]!.metricKey}}]) {
+      const output=await client.submitCompiledArtifact({artifactJson:JSON.stringify(raw)});
+      expect(output.accepted).toBe(false);
+      expect(output.errors.join()).toContain('공유');
+    }
+    await expect(client.widgetChat({recipeJson:JSON.stringify({...JSON.parse(recipe('status',['finish','clear'])),aggregation:'sum'}),apply:true,parentId:null})).rejects.toThrow();
+    const status=await create('status',['finish','clear']);
+    expect((await act(status,{op:'press',index:0})).value).toBe(1);
+    expect((await act(status,{op:'press',index:1})).value).toBe(0);
+    const timer=await create('timer',['start','stop']);
+    const running=await act(timer,{op:'press',index:0});
+    const reopened=await client.initStore(store);
+    expect(activityState(reopened.pinned.find(i=>i.artifact.id===timer)!)?.startedAt).toBe(running.startedAt);
+    await expect(act(timer,{op:'press',index:0})).rejects.toThrow();
+    expect((await act(timer,{op:'press',index:1})).startedAt).toBeNull();
+    expect((await act(timer,{op:'undo'})).startedAt).toBe(running.startedAt);
+    const now=Date.now()-100;
+    const simulated=await client.trialActivity({recipeJson:recipe('timer',['start','stop']),parentId:'',requestsJson:JSON.stringify([[{op:'press',index:0},now-90000],[{op:'press',index:1},now]])});
+    expect(activityState(simulated)?.value).toBe(1.5);
+  });
+
+  test("daily starters reuse inbox widgets without seeding data or connecting services", async () => {
+    let state = await client.initStore({ dbPath: ":memory:" });
+    const water = starterOptions.find((option) => option.key === "daily.water.liters")!;
+    const connected = (next: typeof state) => { state = next; };
+    const first = await addStarter(client, state, water, connected);
+    expect(state.sources.filter((s) => s.source === "daily").every((s) => s.connected && !s.sampleCount)).toBe(true);
+    expect(first.next.pinned[0]?.artifact.id).toBe(first.id);
+    expect(first.next.autoFeed.some(({ artifact }) => artifact.queries[0]?.metricKey === water.key)).toBe(false);
+    const today = first.next.pinned[0]!.hydratedQueries.q1!.dailyCounts.at(-1)!.date;
+    state = await client.ingestSamples({ samples: [buildDailySample(water.key, 0.25, today)], runTriggers: true });
+    for (const option of starterOptions.filter((item) => item.source === "daily" && item !== water)) {
+      state = (await addStarter(client, state, option, connected)).next;
+    }
+    expect(state.pinned).toHaveLength(5);
+    expect(state.pinned.find((item) => item.artifact.id === first.id)?.hydratedQueries.q1?.currentValue).toBe(0.25);
+    expect(state.sources.filter((s) => s.sampleCount).map((s) => s.key)).toEqual([water.key]);
+    for (const external of starterOptions.filter((item) => item.source !== "daily")) {
+      await expect(addStarter(client, state, external, connected)).rejects.toThrow("먼저 서비스를 연결해 주세요");
+    }
+    expect((await client.getSnapshot({})).sources.some((s) => s.connected && s.source !== "daily")).toBe(false);
+  });
+
+  test("home taps resolve the current revision and serialize increments without reopening removed widgets", async () => {
+    const state = await client.initStore({ dbPath: join(tempDir, "quick.sqlite") });
+    const water = starterOptions.find((option) => option.key === "daily.water.liters")!;
+    const { id, next } = await addStarter(client, state, water, () => {});
+    expect(homeCard(next.osWidgets[0]!)?.quick).toBe("+0.25L");
+    let selected = [id];
+    const values: number[] = [];
+    const home: HomeWidget = {
+      selected: async () => selected,
+      select: async () => "",
+      publish: async (_, card) => { values.push(JSON.parse(card).value); },
+    };
+    await Promise.all([quickLog(client, id, 0, home), quickLog(client, id, 0, home), quickLog(client, id, 0, home)]);
+    expect(values).toEqual([0.25, 0.5, 0.75]);
+    let parentId = id;
+    for (const theme of WIDGET_THEMES) {
+      const saved = await client.widgetChat({ parentId, apply: true, recipeJson: JSON.stringify({
+        metric: water.key, title: water.title, aggregation: "latest", days: 7, chart: "ring", goal: 1,
+        canvas: themedDesign(theme.id, true),
+      }) });
+      parentId = saved.artifact.id;
+      const snapshot = await client.getSnapshot({});
+      expect(widgetBoardId(snapshot, id)).toBe(parentId);
+      const card = homeCard(snapshot.osWidgets[0]!)!;
+      expect(card.canvas?.layers).toContainEqual(expect.objectContaining({ text: "75%" }));
+      expect(JSON.stringify(card)).not.toContain("비교 불가");
+    }
+    const complete = await quickLog(client, id, 0, home);
+    expect(homeCard(complete.osWidgets[0]!)?.canvas?.layers).toContainEqual(expect.objectContaining({ text: "목표 달성" }));
+    const latest=activityState(complete.pinned[0]!)?.history[0];
+    expect(latest?.value).toBe(1);
+    const undone=await executeActivity(client,parentId,{op:'undo',id:latest!.id});
+    expect(homeCard(undone.osWidgets[0]!)?.value).toBe(0.75);
+    await expect(executeActivity(client,parentId,{op:'undo',id:latest!.id})).rejects.toThrow();
+    selected = [];
+    await expect(quickLog(client, id, 0, home)).rejects.toThrow("제거된 위젯");
+    selected = [id];
+    const disconnected = await client.disconnectSource({ source: "daily" });
+    expect(widgetBoardId(disconnected, id)).toBeUndefined();
+    await expect(quickLog(client, id, 0, home)).rejects.toThrow("다시 확인");
+    expect(values).toEqual([0.25, 0.5, 0.75, 1]);
+  });
+
+  test("daily goals adapt in place on the board and home screen, without changing user designs", async () => {
+    const empty = await client.initStore({ dbPath: ":memory:" });
+    const water = starterOptions.find((option) => option.key === "daily.water.liters")!;
+    const { next, id } = await addStarter(client, empty, water, () => {});
+    const initial = next.pinned[0]!;
+    const dates = initial.hydratedQueries.q1!.dailyCounts.map((day) => day.date);
+    expect(dailyGoal(initial, initial.hydratedQueries.q1!)).toMatchObject({ phase: "start" });
+    expect(homeCard(next.osWidgets[0]!)?.canvas?.layers).toContainEqual(
+      expect.objectContaining({ kind: "ring", fraction: 0 }),
+    );
+    const save = async (value: number, index = 6) => {
+      const result = await client.ingestSamples({
+        samples: [buildDailySample(water.key, value, dates[index]!)],
+        runTriggers: true,
+      });
+      const board = result.pinned[0]!;
+      const home = result.osWidgets[0]!;
+      expect(board.artifact).toEqual(initial.artifact);
+      expect(home.artifact.id).toBe(id);
+      const state = dailyGoal(board, board.hydratedQueries.q1!)!;
+      const layers = homeCard(home)!.canvas!.layers;
+      expect(layers).toContainEqual(expect.objectContaining({ kind: "ring", fraction: state.fraction }));
+      expect(layers).toContainEqual(expect.objectContaining({ text: state.detail }));
+      return state;
+    };
+    expect(await save(0.5)).toMatchObject({ phase: "progress", percent: 25, detail: "1.5 L 남음" });
+    expect((await save(2)).phase).toBe("complete");
+    expect(await save(2.25)).toMatchObject({ phase: "complete", percent: 100, headline: "2.25 L" });
+    expect(await save(1.99)).toMatchObject({ phase: "progress", percent: 99 });
+    expect((await save(2, 0)).history).toBeUndefined();
+    const history = (await save(0.25, 4)).history!;
+    expect(history.completedDays).toBe(1);
+    expect(history.week.map((day) => day.amount)).toEqual([2, undefined, undefined, undefined, 0.25, undefined, 1.99]);
+    expect((await save(0)).phase).toBe("start");
+    const custom = structuredClone(next.osWidgets[0]!);
+    const layout: WidgetLayout = [[{ kind: "value", weight: 1 }]];
+    custom.artifact.view.props.layout = JSON.stringify(layout);
+    expect(homeCard(custom)?.layout).toEqual(layout);
+    expect(homeCard(custom)?.canvas).toBeUndefined();
+    delete custom.artifact.view.props.layout;
+    const design = signatureDesign(true);
+    custom.artifact.view.props.canvas = JSON.stringify(design);
+    expect(homeCard(custom)?.canvas?.background).toBe(design.background);
+    expect(dailyGoal(custom, custom.hydratedQueries.q1!)).toBeUndefined();
+  });
+
   test("executes full 4-stage self-evolving A2UI workflow against real SQLite Rust core", async () => {
     const initial = await client.initStore({ dbPath });
     expect(initial.dbPath).toBe(dbPath);

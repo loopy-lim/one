@@ -232,6 +232,18 @@ function fakeClient(snapshot: Partial<AppSnapshot> = {}) {
 }
 
 describe("source sync", () => {
+  test("a quiet repository is an accepted sync, not a missing repository", async () => {
+    const api = router({
+      "/repos/loopy-lim/quiet/commits": { body: [] },
+      "/repos/loopy-lim/quiet/pulls": { body: [] },
+    });
+    const settings = githubSettings(["quiet"]);
+    const fake = fakeClient({ sourceSettings: [settings] });
+    const result = await syncGithub(fake.client, settings, { fetch: api.fetch, now, dayOf: utcDay });
+    expect(result.outcome).toBe("accepted");
+    expect(result.detail).toBe("최근 3일 동안 커밋·병합 활동이 없어요.");
+  });
+
   test("github sync connects without seeds, ingests and records the outcome", async () => {
     const api = router({
       "/repos/loopy-lim/one/commits": { body: [commit("2026-12-08T02:00:00Z")] },

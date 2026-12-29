@@ -33,6 +33,8 @@ const handlers: Record<string, (input: unknown) => Promise<unknown>> = {
   getCompilerPayload: (input) => client.getCompilerPayload(input as Record<string, never>),
   apiReading: (input) => client.apiReading(input as Parameters<OneEngineClient["apiReading"]>[0]),
   apiWidget: (input) => client.apiWidget(input as Parameters<OneEngineClient["apiWidget"]>[0]),
+  activityAction: (input) => client.activityAction(input as Parameters<OneEngineClient["activityAction"]>[0]),
+  trialActivity: (input) => client.trialActivity(input as Parameters<OneEngineClient["trialActivity"]>[0]),
   widgetChat: (input) => client.widgetChat(input as Parameters<OneEngineClient["widgetChat"]>[0]),
   submitCompiledArtifact: (input) =>
     client.submitCompiledArtifact(

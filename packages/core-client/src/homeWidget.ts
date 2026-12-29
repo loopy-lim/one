@@ -1,12 +1,18 @@
 import type { AppSnapshot, HydratedArtifact, OneEngineClient } from "./contract";
 import { type GithubDeps } from "./github";
-import { changeLabel, unitLabel } from "./metricDisplay";
-import { designOf, drawDesign } from "./design";
+import { amount, changeLabel, unitLabel } from "./metricDisplay";
+import { drawDesign } from "./design";
+import { displayDesign, primaryIndex, toolOf } from "./toolDesign";
+import { actionLabel, activityOf, activityState, executeActivity, signalOf } from "./activity";
+import { dailyGoal, homeGoalDesign } from "./dailyGoal";
+import { buildDailySample, dailyMetricByKey, localTodayIso } from "./daily";
 import { due, collectApi } from "./api";
 import { automaticConnection } from "./connections";
 
 export interface HomeWidget {
+  onDisplayError?(): void;
   onResume?(listener: () => void): () => void;
+  onOpen?(listener: (id: string) => void): () => void;
   refresh?(id: string): Promise<boolean>;
   selected(): Promise<string[]>;
   select(id: string, card: string): Promise<string>;
@@ -47,32 +53,100 @@ export function widgetLayout(item: HydratedArtifact): WidgetLayout | undefined {
 
 const supported = new Set(["MetricStatCard", "ProgressRing", "ActivityHeatmap"]);
 
+export function metricPeriod(days: number) {
+  return days === 1 ? "오늘" : `최근 ${days}일`;
+}
+
+export function metricGrid({ artifact, hydratedQueries }: HydratedArtifact) {
+  const { view, queries } = artifact;
+  if (
+    view.id !== "metric-grid" ||
+    queries.length < 2 ||
+    queries.length > 4 ||
+    view.children.length !== queries.length - 1
+  )
+    return;
+  const cells = [];
+  for (const [index, node] of [view, ...view.children].entries()) {
+    const spec = queries[index]!;
+    const query = hydratedQueries[spec.id];
+    const label = index === 0 ? node.props.label : node.props.title;
+    if (
+      !label ||
+      node.component !== "MetricStatCard" ||
+      !query ||
+      query.metricKey !== spec.metricKey ||
+      node.dataBindings.primary !== `$queries.${spec.id}`
+    )
+      return;
+    cells.push({
+      label,
+      amount: amount(query.currentValue, query.unit),
+      unit: unitLabel(query.unit),
+    });
+  }
+  return cells;
+}
+
 export function homeCard(item: HydratedArtifact) {
   const { artifact, hydratedQueries } = item;
   const { view } = artifact;
   const key = view.dataBindings.primary?.split(".")[1] ?? artifact.queries[0]?.id;
   const query = key && Object.hasOwn(hydratedQueries, key) ? hydratedQueries[key] : undefined;
+  const metrics = metricGrid(item);
   if (
     !query ||
     artifact.target !== "os_widget" ||
     artifact.status !== "active" ||
     !supported.has(view.component) ||
-    view.children.length
+    (view.children.length && !metrics)
   )
     return undefined;
   const layout = widgetLayout(item);
-  const design = designOf(item);
+  const goal = dailyGoal(item, query);
+  const design = goal ? homeGoalDesign(goal) : displayDesign(item, query);
+  const activity = activityOf(item);
+  const state = activity && activityState(item);
+  const first = activity?.actions[homeActionIndex(item)];
+  const signal = signalOf(item);
+  const step =
+    artifact.queries.length === 1 &&
+    !artifact.queries[0]?.dimensionFilter &&
+    !artifact.queries[0]?.groupBy
+      ? dailyMetricByKey(query.metricKey)?.steps[0]
+      : undefined;
   return {
+    ...(metrics && { metrics }),
+    ...(step && { quick: step.label }),
+    ...(activity &&
+      first &&
+      (first.op === "add" ||
+        first.op === "start" ||
+        first.op === "stop" ||
+        (first.op === "finish" && !state?.value)) && { quick: actionLabel(first, activity.unit) }),
     ...(design && { canvas: drawDesign(design, query) }),
     ...(layout && { layout, delta: query.deltaPct, change: changeLabel(query) }),
     title: artifact.title,
-    period: query.timeSeries.at(-1)?.date ?? "기간 내 기록 없음",
+    period: metrics
+      ? metricPeriod(artifact.queries[0]!.rangeDays)
+      : signal?.matched
+        ? `조건 충족 · ${signal.label}`
+        : state?.startedAt
+          ? "진행 중"
+          : activity?.kind === "status"
+            ? state?.value
+              ? "완료"
+              : "미완료"
+            : activity?.hours
+              ? `최근 ${activity.hours}시간`
+              : (query.timeSeries.at(-1)?.date ?? "기간 내 기록 없음"),
     kind: view.component,
     value: query.currentValue,
     unit: unitLabel(query.unit),
     goal: query.targetValue ?? 0,
-    points:
-      view.component === "ActivityHeatmap"
+    points: activity?.hours
+      ? []
+      : view.component === "ActivityHeatmap"
         ? query.dailyCounts.slice(-28).map((point) => point.level)
         : query.timeSeries.slice(-28).map((point) => point.value),
   };
@@ -99,6 +173,81 @@ export async function publishHomeWidget(home: HomeWidget, snapshot: AppSnapshot,
       await home.publish(id, card ? JSON.stringify(card) : "");
     }),
   );
+}
+
+export function widgetBoardId(snapshot: AppSnapshot, id: string) {
+  const widget = selectedItem(snapshot, id)?.artifact;
+  const target = widget?.parentArtifactId ?? widget?.id;
+  return snapshot.pinned.find(
+    ({ artifact }) => artifact.id === target && artifact.status === "active",
+  )?.artifact.id;
+}
+
+function homeActionIndex(item: HydratedArtifact) {
+  const spec = activityOf(item);
+  if (spec && toolOf(item) && (spec.kind ?? "number") === "number") return primaryIndex(spec);
+  if (spec?.kind === "timer")
+    return spec.actions.findIndex(
+      (a) => a.op === (activityState(item)?.startedAt ? "stop" : "start"),
+    );
+  return 0;
+}
+
+let pendingLog = Promise.resolve();
+
+export function quickLog(
+  client: OneEngineClient,
+  id: string,
+  stepIndex: number,
+  home?: HomeWidget,
+  input?: number,
+  tappedLabel?: string,
+) {
+  const task = pendingLog.then(async () => {
+    if (home && !(await home.selected()).includes(id))
+      throw new Error("홈 화면에서 제거된 위젯입니다.");
+    let snapshot = await client.getSnapshot({});
+    if (home && snapshot.dbPath === ":memory:") snapshot = await client.initStore({ dbPath: "" });
+    const item = home
+      ? selectedItem(snapshot, id)
+      : snapshot.pinned.find(({ artifact }) => artifact.id === id);
+    const first = item?.artifact.queries[0];
+    const query = first && item?.hydratedQueries[first.id];
+    const step = query && dailyMetricByKey(query.metricKey)?.steps[stepIndex];
+    const activity = item && activityOf(item);
+    const index = home && item ? homeActionIndex(item) : stepIndex;
+    const action = activity?.actions[index];
+    const quick = home && item && homeCard(item)?.quick;
+    if (
+      !item ||
+      !query ||
+      (!step && !action) ||
+      item.artifact.status !== "active" ||
+      !snapshot.sources.some((s) => s.key === query.metricKey && s.connected) ||
+      (home && (stepIndex !== 0 || !quick || (tappedLabel !== undefined && quick !== tappedLabel)))
+    )
+      throw new Error("기록할 위젯을 다시 확인해 주세요.");
+    const date = query.dailyCounts.at(-1)?.date ?? localTodayIso();
+    const today = query.timeSeries.find((point) => point.date === date)?.value ?? 0;
+    const next =
+      activity && action
+        ? await executeActivity(client, home ? (widgetBoardId(snapshot, id) ?? "") : id, {
+            op: "press",
+            index,
+            value: input,
+          })
+        : await client.ingestSamples({
+            samples: [buildDailySample(query.metricKey, today + step!.delta, date)],
+            runTriggers: true,
+          });
+    if (home) await publishHomeWidget(home, next).catch(() => home.onDisplayError?.());
+    return next;
+  });
+  pendingLog = task.then(
+    () => {},
+    () => {},
+  );
+  return task;
 }
 
 export async function refreshHomeWidget(

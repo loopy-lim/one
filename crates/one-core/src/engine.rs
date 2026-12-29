@@ -107,6 +107,13 @@ impl Engine {
         }
     }
 
+    pub(crate) fn local_today(&self) -> NaiveDate {
+        match self.clock {
+            Clock::System => chrono::Local::now().date_naive(),
+            Clock::Fixed(today) => today,
+        }
+    }
+
     pub fn db_path(&self) -> &str {
         self.store.path()
     }
@@ -129,7 +136,11 @@ impl Engine {
     }
 
     pub(crate) fn ensure_connected(&mut self, source: Source, seed_days: u32) -> Result<()> {
-        let today = self.today();
+        let today = if source == Source::Daily {
+            self.local_today()
+        } else {
+            self.today()
+        };
         self.store
             .set_connected(source.metric_keys(), source.as_str(), &today.to_string())?;
         if seed_days > 0 {
@@ -161,6 +172,40 @@ impl Engine {
                 ))
             })?;
             rows.push(row);
+        }
+        let is_manual = |row: &SampleRow| {
+            row.metric_key.starts_with("daily.")
+                && row.id == format!("daily:{}:{}", row.metric_key, row.day)
+        };
+        if rows.iter().any(is_manual) {
+            return self.api_transaction(true, |engine| {
+                for row in rows {
+                    if is_manual(&row) {
+                        let prior = engine
+                            .store
+                            .samples_in_range(&row.metric_key, row.day, row.day)?
+                            .into_iter()
+                            .find(|r| r.id == row.id)
+                            .map(|r| r.value);
+                        let inverse = crate::store::actions::Inverse {
+                            sample: Some((row.id.clone(), prior)),
+                            entry: None,
+                        };
+                        engine.store.log_action(
+                            &row.metric_key,
+                            &Utc::now().to_rfc3339(),
+                            "오늘 합계",
+                            row.value,
+                            &inverse,
+                        )?;
+                    }
+                    engine.store.insert_samples(&[row])?;
+                }
+                if run_triggers {
+                    engine.run_triggers()?;
+                }
+                Ok(())
+            });
         }
         self.store.insert_samples(&rows)?;
         if run_triggers {
@@ -429,6 +474,9 @@ fn validate_sample(sample: &NormalizedMetricSample, catalog: &[MetricCatalogItem
         .iter()
         .find(|metric| metric.key == sample.metric_key)
         .ok_or_else(|| invalid(format!("unknown metricKey '{}'", sample.metric_key)))?;
+    if metric.source == "activity" {
+        return Err(invalid("기록 위젯의 버튼을 사용하세요."));
+    }
     if !sample.value.is_finite() {
         return Err(invalid(format!(
             "sample '{}' has a non-finite value",

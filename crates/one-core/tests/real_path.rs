@@ -18,7 +18,8 @@ fn json_snapshot(
     json(package, name, input)
 }
 
-const COMMANDS: [&str; 28] = [
+const COMMANDS: [&str; 30] = [
+    "activityAction",
     "apiReading",
     "apiWidget",
     "applyUserPolicy",
@@ -43,6 +44,7 @@ const COMMANDS: [&str; 28] = [
     "setSignalMode",
     "simulateGrowthEvent",
     "submitCompiledArtifact",
+    "trialActivity",
     "updateCompilerSettings",
     "updateSourceSettings",
     "versionHistory",

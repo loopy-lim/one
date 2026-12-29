@@ -12,6 +12,8 @@ use crate::types::{
     SourceSettings, UserPolicyRule,
 };
 
+pub(crate) mod actions;
+
 const SCHEMA: &str = "
 CREATE TABLE IF NOT EXISTS metric_catalog (
     key TEXT PRIMARY KEY,
@@ -39,6 +41,23 @@ CREATE UNIQUE INDEX IF NOT EXISTS metric_samples_metric_source_record
     ON metric_samples(metric_key, source_record_id)
     WHERE source_record_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS metric_samples_metric_day ON metric_samples(metric_key, day);
+CREATE TABLE IF NOT EXISTS activity_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    metric_key TEXT NOT NULL,
+    text TEXT NOT NULL,
+    done INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS activity_items_key ON activity_items(metric_key, id);
+CREATE TABLE IF NOT EXISTS activity_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    metric_key TEXT NOT NULL,
+    at TEXT NOT NULL,
+    label TEXT NOT NULL,
+    value REAL NOT NULL,
+    inverse TEXT NOT NULL,
+    undone INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS activity_events_key ON activity_events(metric_key, undone, id);
 CREATE TABLE IF NOT EXISTS growth_artifacts (
     id TEXT PRIMARY KEY,
     version INTEGER NOT NULL,
@@ -694,6 +713,17 @@ impl Store {
             .map(decode)
             .transpose()
             .map(Option::unwrap_or_default)
+    }
+
+    pub(crate) fn register_activity(
+        &self,
+        key: &str,
+        name: &str,
+        unit: &str,
+        today: &str,
+    ) -> Result<()> {
+        self.conn.execute("INSERT OR IGNORE INTO metric_catalog (key,domain,source,display_name,kind,unit,default_aggregation,dimensions,recommended_primitives) VALUES (?1,'custom','activity',?2,'counter',?3,'sum','[]','[\"MetricStatCard\",\"ProgressRing\"]')", params![key,name,unit]).map_err(sql)?;
+        self.set_connected(&[key], "activity", today)
     }
 
     pub(crate) fn register_api(
