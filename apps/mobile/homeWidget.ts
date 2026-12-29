@@ -14,6 +14,7 @@ export const homeWidget: HomeWidget = {
   },
   selected: () => native.selected(),
   refresh: refreshWidget,
+  setStale: (id, stale) => native.setStale!(id, stale),
   select: (id, card) => native.select(id, card),
   publish: (id, card) => native.publish(id, card),
   onOpen(listener) {

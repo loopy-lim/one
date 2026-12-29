@@ -729,7 +729,12 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     const steps = await add("걸음 수", "health.steps.daily");
     let active = [stat, ring, steps];
     const updates = new Map<string, string>();
+    const stale = new Set<string>();
     const home: HomeWidget = {
+      setStale: async (id, failed) => {
+        if (failed) stale.add(id);
+        else stale.delete(id);
+      },
       selected: async () => active,
       select: async () => "",
       publish: async (id, json) => { updates.set(id, json); },
@@ -763,6 +768,9 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
       fetch: async () => { throw new Error("offline"); },
     })).rejects.toThrow();
     expect([...updates.keys()]).toEqual([steps]);
+    expect(stale).toEqual(new Set([stat, ring]));
+    await refreshHomeWidget(client, home, deps, ring);
+    expect(stale).toEqual(new Set([stat]));
     updates.clear();
     await refreshHomeWidget(client, home, {
       ...deps,

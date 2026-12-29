@@ -73,7 +73,7 @@ class OneWidgetProvider : AppWidgetProvider() {
     for (slot in ids) {
       val id = prefs.getString("slot.$slot", null)
       edit.remove("slot.$slot")
-      if (id != null && id !in remaining) edit.remove("card.$id")
+      if (id != null && id !in remaining) edit.remove("card.$id").remove("stale.$id")
     }
     edit.apply()
     render(context)
@@ -109,7 +109,7 @@ class OneWidgetProvider : AppWidgetProvider() {
       val edit = context.cards().edit()
       if (card.isEmpty()) {
         slots.forEach { edit.remove("slot.$it") }
-        edit.remove("card.$id")
+        edit.remove("card.$id").remove("stale.$id")
       } else edit.putString("card.$id", card)
       edit.apply()
       render(context, slots)
@@ -149,10 +149,11 @@ class OneWidgetProvider : AppWidgetProvider() {
       val layers = design?.optJSONArray("layers")
       val named = layers != null && (0 until layers.length()).any { layers.getJSONObject(it).optString("text") == title }
       val needsName = !named && (design != null || card?.has("layout") == true)
-      val caption = needsName && quick.isEmpty()
+      val stale = card != null && context.cards().getBoolean("stale.$widgetId", false)
+      val caption = stale || (needsName && quick.isEmpty())
       views.setViewVisibility(R.id.widget_caption, if (caption) View.VISIBLE else View.GONE)
       if (caption) {
-        views.setTextViewText(R.id.widget_caption, title)
+        views.setTextViewText(R.id.widget_caption, if (stale) "갱신 실패 · 이전 값" else title)
         views.setTextColor(R.id.widget_caption, if (Color.luminance(color) > 0.4) Color.BLACK else Color.WHITE)
       }
       views.setViewVisibility(R.id.widget_log, if (quick.isEmpty()) View.GONE else View.VISIBLE)
@@ -161,6 +162,7 @@ class OneWidgetProvider : AppWidgetProvider() {
           .setData(uri.buildUpon().appendQueryParameter("quick", quick).build())
           .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, slot)
         views.setTextViewText(R.id.widget_log, if (needsName) "$quick · $title" else quick)
+        views.setContentDescription(R.id.widget_log, "$title, $quick 실행")
         views.setOnClickPendingIntent(R.id.widget_log, PendingIntent.getBroadcast(context, slot, log, PendingIntent.FLAG_IMMUTABLE))
       }
       views.setViewVisibility(R.id.widget_value, if (card == null) View.VISIBLE else View.GONE)
@@ -193,7 +195,9 @@ class OneWidgetProvider : AppWidgetProvider() {
           card.has("layout") -> grid(card, label, size)
           else -> readingsBitmap(size, readings, card)
         })
-        views.setContentDescription(R.id.widget_chart, readings.joinToString(", ") { "${it.first} ${it.second}" } + ", " + card.optString("period"))
+        val summary = readings.joinToString(", ") { "${it.first} ${it.second}" }
+        val freshness = if (stale) "갱신 실패, 이전 값, " else ""
+        views.setContentDescription(R.id.widget_chart, "$freshness$summary, ${card.optString("period")}, 보드에서 열기")
       }
       return views
     }
@@ -221,7 +225,7 @@ class OneWidgetProvider : AppWidgetProvider() {
           canvas.drawText(text, x, top + h * center - (paint.ascent() + paint.descent()) / 2, paint)
         }
         line(value.trim(), 0.37f, minOf(w * 0.29f, h * 0.46f), true)
-        line(name, 0.74f, minOf(w * 0.147f, h * 0.21f), false)
+        line(name, 0.77f, minOf(w * 0.16f, h * 0.24f), false)
       }
       val period = card.optString("period")
       paint.color = Color.rgb(155, 177, 215)
@@ -412,6 +416,17 @@ class OneWidgetModule(private val context: ReactApplicationContext) : ReactConte
     context.runOnUiQueueThread {
       val ids = OneWidgetProvider.bindings(context).values.filterNotNull().distinct()
       promise.resolve(com.facebook.react.bridge.Arguments.fromList(ids))
+    }
+  }
+
+  @ReactMethod fun setStale(id: String, stale: Boolean, promise: Promise) {
+    context.runOnUiQueueThread {
+      val slots = OneWidgetProvider.bindings(context).filterValues { it == id }.keys
+      if (slots.isNotEmpty() && context.cards().getBoolean("stale.$id", false) != stale) {
+        context.cards().edit().putBoolean("stale.$id", stale).apply()
+        OneWidgetProvider.render(context, slots)
+      }
+      promise.resolve(null)
     }
   }
 

@@ -15,5 +15,6 @@ RCT_EXTERN_METHOD(open:(NSString *)scope value:(NSString *)value resolver:(RCTPr
 RCT_EXTERN_METHOD(selected:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(select:(NSString *)identifier card:(NSString *)card resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(publish:(NSString *)identifier card:(NSString *)card resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
+RCT_EXTERN_METHOD(setStale:(NSString *)identifier stale:(BOOL)stale resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject)
 RCT_EXTERN_METHOD(finish:(BOOL)success)
 @end

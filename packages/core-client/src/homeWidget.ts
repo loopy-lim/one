@@ -14,6 +14,7 @@ export interface HomeWidget {
   onResume?(listener: () => void): () => void;
   onOpen?(listener: (id: string) => void): () => void;
   refresh?(id: string): Promise<boolean>;
+  setStale?(id: string, stale: boolean): Promise<void>;
   selected(): Promise<string[]>;
   select(id: string, card: string): Promise<string>;
   publish(id: string, card: string): Promise<void>;
@@ -287,6 +288,12 @@ export async function refreshHomeWidget(
     snapshot,
     ids.filter((id) => ![...groups, ...custom].some((group) => group.remote.includes(id))),
   );
+  const refreshed = new Set<string>();
+  async function publishUpdated(updated: AppSnapshot, remaining: string[]) {
+    if (deps.signal?.aborted) return;
+    await publishHomeWidget(home, updated, remaining);
+    for (const id of remaining) refreshed.add(id);
+  }
   const results = await Promise.allSettled([
     ...custom.map(async ({ key, remote }) => {
       const reading = await collectApi(client, snapshot, key, deps);
@@ -303,8 +310,7 @@ export async function refreshHomeWidget(
         latest.apiConnections[key]?.lastSync !== reading.lastSync
       )
         return requestedId === undefined;
-      const updated = await client.apiReading(reading);
-      if (!deps.signal?.aborted) await publishHomeWidget(home, updated, remaining);
+      await publishUpdated(await client.apiReading(reading), remaining);
       return true;
     }),
     ...groups.map(async ({ settings, remote, connection }) => {
@@ -319,11 +325,22 @@ export async function refreshHomeWidget(
         JSON.stringify(current) !== JSON.stringify(settings)
       )
         return requestedId === undefined;
-      const updated = await client.ingestSamples({ samples, runTriggers: false });
-      if (!deps.signal?.aborted) await publishHomeWidget(home, updated, remaining);
+      await publishUpdated(await client.ingestSamples({ samples, runTriggers: false }), remaining);
       return true;
     }),
   ]);
+  if (home.setStale) {
+    const requests = [...custom, ...groups];
+    const failed = new Set(
+      requests.flatMap(({ remote }, index) =>
+        results[index]?.status === "rejected" || deps.signal?.aborted ? remote : [],
+      ),
+    );
+    const active = await home.selected();
+    for (const id of active) {
+      if (failed.has(id) || refreshed.has(id)) await home.setStale(id, failed.has(id));
+    }
+  }
   for (const result of results) {
     if (result.status === "rejected") throw result.reason;
     if (!result.value) return false;

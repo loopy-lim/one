@@ -72,6 +72,7 @@ final class OneWidget: NSObject {
   }
 
   private func save(_ id: String, card: String) {
+    if card.isEmpty { WidgetCards.defaults?.removeObject(forKey: "stale.\(id)") }
     WidgetCards.save(id, card: card)
     WidgetCenter.shared.reloadTimelines(ofKind: "OneWidget")
   }
@@ -92,6 +93,16 @@ final class OneWidget: NSObject {
     if let previous = WidgetCards.all[id], previous != card {
       save(id, card: card)
       if card.isEmpty { DispatchQueue.main.async { WidgetSchedule.schedule() } }
+    }
+    resolve(nil)
+  }
+
+  @objc func setStale(_ id: String, stale: Bool, resolver resolve: RCTPromiseResolveBlock,
+                      rejecter reject: RCTPromiseRejectBlock) {
+    let key = "stale.\(id)"
+    if let store = WidgetCards.defaults, WidgetCards.all[id] != nil, store.bool(forKey: key) != stale {
+      store.set(stale, forKey: key)
+      WidgetCenter.shared.reloadTimelines(ofKind: "OneWidget")
     }
     resolve(nil)
   }

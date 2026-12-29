@@ -94,6 +94,7 @@ struct Entry: TimelineEntry {
   let date = Date()
   let card: Card?
   var url: URL? = nil
+  var stale = false
 }
 
 struct WidgetChoice: AppEntity {
@@ -133,7 +134,8 @@ struct Provider: AppIntentTimelineProvider {
     guard let id = configuration.card?.id ?? WidgetCards.initialID,
           let json = WidgetCards.all[id] else { return Entry(card: nil) }
     let url = URL(string: "kr.ll3.one://widget")?.appendingPathComponent(id)
-    return Entry(card: try? JSONDecoder().decode(Card.self, from: Data(json.utf8)), url: url)
+    return Entry(card: try? JSONDecoder().decode(Card.self, from: Data(json.utf8)), url: url,
+                 stale: WidgetCards.defaults?.bool(forKey: "stale.\(id)") ?? false)
   }
 
   func snapshot(for configuration: ChooseCard, in context: Context) async -> Entry {
@@ -150,6 +152,7 @@ struct CardView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       if let card = entry.card {
+        if entry.stale { Text("갱신 실패 · 이전 값").font(.caption2.bold()).minimumScaleFactor(0.75) }
         if let metrics = card.metrics, !metrics.isEmpty {
           GeometryReader { bounds in
             let wide = bounds.size.width > bounds.size.height * 1.6
@@ -169,10 +172,15 @@ struct CardView: View {
           }
           if let period = card.period { Text(period).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
         } else if let design = card.canvas {
-          design
-          if !design.layers.contains(where: { $0.text == card.title }) {
-            caption(card)
+          VStack(spacing: 6) {
+            design
+            if !design.layers.contains(where: { $0.text == card.title }) {
+              caption(card)
+            }
           }
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(Text(card.title))
+          .accessibilityValue(Text(reading(card)))
         } else if let rows = card.layout {
           ForEach(rows.indices, id: \.self) { index in
             let row = rows[index]
@@ -218,6 +226,13 @@ struct CardView: View {
   private func caption(_ card: Card) -> some View {
     Text(card.title).font(.caption.weight(.medium)).foregroundStyle(.secondary)
       .minimumScaleFactor(0.7).frame(maxWidth: .infinity)
+  }
+
+  private func reading(_ card: Card) -> String {
+    let amount = card.value.formatted(.number.precision(.fractionLength(card.unit == "USD" ? 2...2 : 0...2)))
+    let unit = card.unit == "%" ? "%" : " " + card.unit
+    let goal = card.kind == "ProgressRing" && card.goal > 0 ? "목표 \(card.goal.formatted())\(unit)" : nil
+    return [amount + unit, goal, card.period].compactMap { $0 }.joined(separator: ", ")
   }
 
   private func value(_ card: Card, size: CGFloat) -> some View {
