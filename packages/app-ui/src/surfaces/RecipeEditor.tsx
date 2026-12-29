@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useLayoutEffect, useState, type RefObject } from "react";
 import { Button, Input } from "../primitives/Controls";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { validAmount } from "@one/core-client/activity";
@@ -6,26 +6,39 @@ import type { recipeOf } from "./widgetChat";
 
 type Recipe = NonNullable<ReturnType<typeof recipeOf>>;
 
+export type EditForm = {
+  title: string;
+  goal: string;
+  rows: { label: string; amount?: string }[];
+};
+
 export function RecipeEditor({
+  form,
   renameRecord,
   recipe,
   preview,
   close,
 }: {
   recipe: Recipe;
+  form: RefObject<EditForm | undefined>;
   renameRecord?: boolean;
   preview: (json: string) => Promise<unknown>;
   close: () => void;
 }) {
-  const [title, setTitle] = useState(recipe.title);
-  const [goal, setGoal] = useState(String(recipe.goal ?? ""));
+  const [title, setTitle] = useState(form.current?.title ?? recipe.title);
+  const [goal, setGoal] = useState(form.current?.goal ?? String(recipe.goal ?? ""));
   const [rows, setRows] = useState(
     () =>
+      form.current?.rows ??
       recipe.activity?.actions.map((action) => ({
         label: action.label,
         amount: "value" in action ? String(action.value) : undefined,
-      })) ?? [],
+      })) ??
+      [],
   );
+  useLayoutEffect(() => {
+    form.current = { title, goal, rows };
+  }, [form, title, goal, rows]);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   async function update() {
@@ -88,7 +101,13 @@ export function RecipeEditor({
   return (
     <View className="gap-2 rounded-xl bg-muted p-3">
       <Text className="text-sm font-semibold text-foreground">제목</Text>
-      <Input accessibilityLabel="위젯 제목" maxLength={40} value={title} onChangeText={setTitle} />
+      <Input
+        autoFocus
+        accessibilityLabel="위젯 제목"
+        maxLength={40}
+        value={title}
+        onChangeText={setTitle}
+      />
       {recipe.chart === "ring" && recipe.metric === "usage.ai.quota.remaining" && (
         <Text className="text-sm text-muted-foreground">잔여율 기준은 100%로 고정됩니다.</Text>
       )}
@@ -144,7 +163,14 @@ export function RecipeEditor({
       <Button disabled={saving} onPress={() => void update()}>
         미리보기에 반영
       </Button>
-      <Button disabled={saving} variant="ghost" onPress={close}>
+      <Button
+        disabled={saving}
+        variant="ghost"
+        onPress={() => {
+          form.current = undefined;
+          close();
+        }}
+      >
         수정 취소
       </Button>
     </View>

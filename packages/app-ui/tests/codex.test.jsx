@@ -125,6 +125,7 @@ test("Codex approval isolates local turns and blocks further sends after expirat
         </UnikitThemeProvider>,
       );
     });
+    await tap("문장 예시 보기");
     await tap("기타 연습 타이머");
     expect(input().props.value).toBe("기타 연습 타이머");
     expect(requests).toHaveLength(0);

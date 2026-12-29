@@ -36,10 +36,10 @@ import {
 import { A2UIRenderer } from "../renderer/A2UIRenderer";
 import type { CompilerController } from "../useCompiler";
 import type { Engine } from "../useEngine";
-import { RecipeEditor } from "./RecipeEditor";
-import { ManualBuilder } from "./ManualBuilder";
+import { RecipeEditor, type EditForm } from "./RecipeEditor";
+import { ManualBuilder, type ManualForm } from "./ManualBuilder";
 import { manualRecipe } from "./manualRecipe";
-import { MetricGridBuilder } from "./MetricGridBuilder";
+import { MetricGridBuilder, type GridForm } from "./MetricGridBuilder";
 import { ActivityActions } from "./ActivityActions";
 import { ApiPermission, type ApiDraft } from "./ApiPermission";
 import { CodexModelPicker, useCodex } from "./CodexConnection";
@@ -110,6 +110,16 @@ export function WidgetComposer({
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState<Draft>();
   const [upcoming, setUpcoming] = useState<Draft[]>([]);
+  const [batchSize, setBatchSize] = useState(0);
+  const [examples, setExamples] = useState(false);
+  const manualForm = useRef<ManualForm>(undefined);
+  const gridForm = useRef<GridForm>(undefined);
+  const gridEdit = useRef<GridForm>(undefined);
+  const recipeEdit = useRef<EditForm>(undefined);
+  function clearEdits() {
+    gridEdit.current = undefined;
+    recipeEdit.current = undefined;
+  }
   const [proposal, setProposal] = useState<ApiProposal>();
   const [request, setRequest] = useState("");
   const [reply, setReply] = useState("");
@@ -190,6 +200,11 @@ export function WidgetComposer({
     setTurns([]);
     setDraft(undefined);
     setUpcoming([]);
+    setBatchSize(0);
+    setExamples(false);
+    manualForm.current = undefined;
+    gridForm.current = undefined;
+    clearEdits();
     setProposal(undefined);
     setRequest("");
     setReply("");
@@ -244,6 +259,7 @@ export function WidgetComposer({
 
   async function preview(recipeJson: string, sharedKey?: string) {
     const next = await prepare(recipeJson, sharedKey);
+    clearEdits();
     setDraft(next);
     return next.item;
   }
@@ -252,7 +268,10 @@ export function WidgetComposer({
     const rest: Draft[] = [];
     for (const recipe of additional) rest.push(await prepare(recipe));
     const first = await preview(json);
-    if (rest.length) setUpcoming(rest);
+    if (rest.length) {
+      setUpcoming(rest);
+      setBatchSize(rest.length + 1);
+    }
     return first;
   }
 
@@ -400,6 +419,7 @@ export function WidgetComposer({
     reset();
     setDraft(next);
     setUpcoming(rest);
+    setBatchSize(batchSize);
     setOffline(offline);
     setTalking(talking);
   }
@@ -489,6 +509,8 @@ export function WidgetComposer({
     else if (editing) setEditing(false);
     else if (manual) setManual(false);
     else if (configure) setConfigure(false);
+    else if (styles && studio) setStyles(false);
+    else if (examples && !draft && !turns.length) setExamples(false);
     else if (proposal) cancelProposal();
     else if (returnTo) {
       setTalking(returnTo === "chat");
@@ -507,6 +529,9 @@ export function WidgetComposer({
       editing,
       manual,
       configure,
+      examples,
+      styles,
+      studio,
       proposal,
       talking,
       draft,
@@ -538,6 +563,7 @@ export function WidgetComposer({
   if (manual === "grid" || (editing && recipe?.extraMetrics))
     return (
       <MetricGridBuilder
+        form={manual ? gridForm : gridEdit}
         sources={sources}
         recipe={recipe}
         locked={!!parent}
@@ -556,6 +582,7 @@ export function WidgetComposer({
   if (manual)
     return (
       <ManualBuilder
+        form={manualForm}
         initial={text.length <= 40 ? text : ""}
         close={() => setManual(false)}
         create={previewManual}
@@ -580,6 +607,7 @@ export function WidgetComposer({
             AI에 보내지 않습니다. 미리보기 후 저장하세요.
           </Text>
           <RecipeEditor
+            form={recipeEdit}
             renameRecord={!parent && recordKey === "$new"}
             recipe={recipe}
             preview={preview}
@@ -589,6 +617,7 @@ export function WidgetComposer({
       </ScrollView>
     );
   const empty = !turns.length && !item && !pending && !external && !configure;
+  const reviewing = !discarding && (studio || (draft && !configure && !proposal && !external));
   const aiLabel = codex
     ? "Codex"
     : !settings
@@ -638,7 +667,7 @@ export function WidgetComposer({
       scroll.current?.scrollTo({ y: contentHeight.current, animated: false });
   };
   return (
-    <View className="w-full max-w-2xl min-h-0 flex-1 self-center bg-background">
+    <View className="w-full max-w-2xl min-h-0 flex-1 self-center bg-background web:md:max-h-128 web:md:my-auto">
       <View className="flex-row items-center justify-between gap-1 px-2 py-1">
         <Button size="icon" variant="ghost" accessibilityLabel="뒤로" onPress={goBack}>
           <ArrowLeftIcon className="size-5 text-foreground" />
@@ -647,8 +676,21 @@ export function WidgetComposer({
           accessibilityRole="heading"
           className="min-w-0 flex-1 text-lg font-semibold text-foreground"
         >
-          {studio ? (parent ? "위젯 편집" : "미리보기") : parent ? "대화로 수정" : "만들기"}
+          {batchSize > 1
+            ? `${batchSize - upcoming.length} / ${batchSize}`
+            : studio
+              ? parent
+                ? "위젯 편집"
+                : "미리보기"
+              : parent
+                ? "대화로 수정"
+                : "만들기"}
         </Text>
+        {reviewing && upcoming.length > 0 && (
+          <Button variant="ghost" size="sm" disabled={busy} onPress={advance}>
+            건너뛰기
+          </Button>
+        )}
         {studio && recipe && (
           <Button
             accessibilityLabel="직접 수정"
@@ -672,7 +714,7 @@ export function WidgetComposer({
             <OneIcon name="plus" tone="foreground" />
           </Button>
         )}
-        {!proposal && !studio && (
+        {!proposal && !studio && !upcoming.length && (
           <Button
             size="sm"
             variant="ghost"
@@ -693,12 +735,13 @@ export function WidgetComposer({
         ref={scroll}
         className="min-h-0 flex-1"
         keyboardShouldPersistTaps="handled"
+        {...(!isDesktop && { onLayout: scrollToLatest })}
         onContentSizeChange={(_, height) => {
           contentHeight.current = height;
           scrollToLatest();
         }}
       >
-        <View className="gap-3 px-3 pb-3 pt-1">
+        <View className={empty ? "gap-3 px-3 pb-3 pt-1 web:md:pt-12" : "gap-3 px-3 pb-3 pt-1"}>
           {!studio && item && !draft && !proposal && !configure && (
             <View className="w-full max-w-lg gap-2 self-center">
               <View className="flex-row items-center gap-2">
@@ -781,7 +824,10 @@ export function WidgetComposer({
           )}
           {empty && (
             <View className="gap-2 pt-1">
-              <Text className="text-lg font-semibold text-foreground">무엇을 기록할까요?</Text>
+              <Text className="text-xl font-semibold text-foreground">무엇을 기록할까요?</Text>
+              <Text className="text-sm text-muted-foreground">
+                아래에 적거나 바로 시작할 도구를 고르세요.
+              </Text>
               <View className="gap-1">
                 <View className="-mx-1 flex-row flex-wrap">
                   {quickStarts.map((option) => (
@@ -822,27 +868,37 @@ export function WidgetComposer({
             </View>
           )}
           {empty && !authBusy && (
-            <View className="gap-1 pt-1">
-              <Text className="text-sm font-medium text-foreground">
-                직접 적거나 예시를 골라 수정하세요.
-              </Text>
-              <View className="flex-row flex-wrap gap-2">
-                {exampleRequests.map((example) => (
-                  <Button
-                    key={example}
-                    size="sm"
-                    variant="outline"
-                    className="rounded-xl px-2"
-                    disabled={!!text && !exampleRequests.includes(text)}
-                    onPress={() => {
-                      setRequest(example);
-                      composerInput.current?.focus();
-                    }}
-                  >
-                    {example}
-                  </Button>
-                ))}
-              </View>
+            <View className="gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                className="self-start"
+                disabled={!!text && !examples}
+                aria-expanded={examples}
+                onPress={() => setExamples(!examples)}
+              >
+                {examples ? "문장 예시 접기" : "문장 예시 보기"}
+              </Button>
+              {examples && (
+                <Reveal className="flex-row flex-wrap gap-2">
+                  {exampleRequests.map((example) => (
+                    <Button
+                      key={example}
+                      size="sm"
+                      variant="outline"
+                      className="rounded-xl px-2"
+                      disabled={!!text}
+                      onPress={() => {
+                        setExamples(false);
+                        setRequest(example);
+                        composerInput.current?.focus();
+                      }}
+                    >
+                      {example}
+                    </Button>
+                  ))}
+                </Reveal>
+              )}
             </View>
           )}
           {!studio &&
@@ -909,14 +965,9 @@ export function WidgetComposer({
               className="w-full max-w-lg self-center gap-2"
             >
               {!!upcoming.length && (
-                <View className="flex-row items-center gap-2">
-                  <Text className="min-w-0 flex-1 text-sm text-muted-foreground">
-                    {`다음: ${upcoming.map((next) => next.item.artifact.title).join(" · ")}`}
-                  </Text>
-                  <Button variant="ghost" size="sm" disabled={busy} onPress={advance}>
-                    건너뛰기
-                  </Button>
-                </View>
+                <Text className="text-sm text-muted-foreground">
+                  {`다음: ${upcoming.map((next) => next.item.artifact.title).join(" · ")}`}
+                </Text>
               )}
               {!tool && (
                 <Text className="text-base font-semibold text-foreground">
@@ -978,24 +1029,6 @@ export function WidgetComposer({
                   </CardContent>
                 </Card>
               )}
-              {!studio && !discarding && (
-                <View className="flex-row flex-wrap gap-2">
-                  <Button
-                    variant="outline"
-                    className="grow rounded-xl"
-                    disabled={busy}
-                    onPress={() => {
-                      setTalking(false);
-                      setReturnTo(returnTo === "studio" ? undefined : "chat");
-                    }}
-                  >
-                    위젯 편집
-                  </Button>
-                  <Button className="grow rounded-xl" disabled={busy} onPress={apply}>
-                    {pending ? "수정 중…" : saveLabel}
-                  </Button>
-                </View>
-              )}
               {studio && !!choices.length && recipe && ["stat", "ring"].includes(recipe.chart) && (
                 <View className="gap-2">
                   {(choices.length > 1 || !tool) && (
@@ -1052,11 +1085,12 @@ export function WidgetComposer({
               {studio && recipe && ["stat", "ring"].includes(recipe.chart) && (
                 <Button
                   size="sm"
-                  variant="ghost"
+                  variant="outline"
+                  className="rounded-xl"
                   aria-expanded={styles}
                   onPress={() => setStyles(!styles)}
                 >
-                  {styles ? "접기" : choices.length ? "다른 디자인" : "디자인"}
+                  {styles ? "디자인 접기" : choices.length ? "다른 디자인" : "디자인 선택"}
                 </Button>
               )}
               {studio && styles && (
@@ -1178,23 +1212,23 @@ export function WidgetComposer({
             </View>
           </Reveal>
         )}
-        {studio && !discarding && (
-          <View className="w-full max-w-lg flex-row flex-wrap items-center gap-2 self-center px-3 pb-2 pt-1">
+        {reviewing && (
+          <View className="w-full flex-row flex-wrap items-center gap-2 self-center border-t border-border px-3 pb-1 pt-2">
             <Button
               variant="outline"
               className="grow rounded-xl"
               disabled={busy}
               onPress={() => {
-                setReturnTo(returnTo === "chat" ? undefined : "studio");
-                setTalking(true);
+                setReturnTo(returnTo ? undefined : studio ? "studio" : "chat");
+                setTalking(studio);
                 setConfigure(false);
                 setError("");
               }}
             >
-              대화로 수정
+              {studio ? "대화로 수정" : "위젯 편집"}
             </Button>
             <Button className="grow rounded-xl" disabled={busy || !draft} onPress={apply}>
-              {saveLabel}
+              {pending ? "수정 중…" : saveLabel}
             </Button>
           </View>
         )}
@@ -1223,7 +1257,7 @@ export function WidgetComposer({
                     ? recipe?.extraMetrics
                       ? "예: 최근 30일로 바꿔줘"
                       : "어떻게 바꿀까요?"
-                    : "예: 물과 독서 같이 보여줘"
+                    : "예: 물과 독서 같이"
                 }
               />
               <Button
