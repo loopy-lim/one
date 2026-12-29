@@ -1,4 +1,3 @@
-/* Hallmark · shape: workbench · genre: modern-minimal · theme: brand · job: try · signature: one editable widget */
 :root {
   --bg: #f6f6f4;
   --stage-bg: #ecece8;
@@ -83,7 +82,6 @@ body {
   justify-content: space-between;
 }
 
-/* Tiny brand mark */
 .brand-bar {
   display: flex;
   align-items: center;
@@ -172,7 +170,6 @@ a.chip {
   color: var(--ink);
 }
 
-/* Main compact layout: mobile-first vertical flow */
 .studio {
   display: flex;
   flex-direction: column;
@@ -180,7 +177,6 @@ a.chip {
   margin: 16px 0 20px;
 }
 
-/* Short hero */
 .hero-title {
   margin: 0;
   font-size: clamp(1.72rem, 5.2vw, 2.55rem);
@@ -197,7 +193,6 @@ a.chip {
   color: var(--ink-secondary);
 }
 
-/* Live widget showcase stage */
 .stage {
   background: var(--stage-bg);
   border: 1px solid var(--wash);
@@ -283,7 +278,6 @@ a.chip {
   outline-offset: 2px;
 }
 
-/* The ONE adaptive widget card */
 .widget-card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -380,7 +374,6 @@ a.chip {
   font-weight: 500;
 }
 
-/* Ring layout */
 .widget-ring-layout {
   display: flex;
   align-items: center;
@@ -458,7 +451,6 @@ a.chip {
   color: var(--ink);
 }
 
-/* Detail meter & footer */
 .widget-detail {
   margin-top: 18px;
 }
@@ -498,7 +490,6 @@ a.chip {
   white-space: nowrap;
 }
 
-/* Chart layouts (trend / bar / heatmap) */
 .widget-chart-head {
   display: flex;
   align-items: baseline;
@@ -570,7 +561,6 @@ a.chip {
   fill: var(--widget-accent);
 }
 
-/* Heatmap */
 .heatmap-grid {
   margin-top: 14px;
   display: grid;
@@ -636,7 +626,6 @@ a.chip {
   color: var(--ink-muted);
 }
 
-/* Prompt composer */
 .prompt-form {
   display: flex;
   flex-direction: column;
@@ -715,7 +704,6 @@ a.chip {
   outline-offset: 2px;
 }
 
-/* At most 3 short example phrases */
 .chips {
   margin-top: 10px;
   display: flex;
@@ -762,7 +750,6 @@ a.chip {
   color: var(--ink-secondary);
 }
 
-/* Single-line honest disclosure footer */
 .footnote {
   padding-top: 24px;
   border-top: 1px solid var(--border);
@@ -837,7 +824,6 @@ a.chip {
   color: var(--surface);
 }
 
-/* Below-the-fold beta download & privacy band */
 .release-band {
   margin-top: clamp(3rem, 7vw, 5.5rem);
   padding: clamp(2rem, 4vw, 3rem) 0 2.5rem;
@@ -970,7 +956,6 @@ a.chip {
   color: var(--ink-muted);
 }
 
-/* Desktop split studio: both result and input effortlessly visible at 1280x800 */
 @media (min-width: 900px) {
   .shell {
     padding: 26px 40px 24px;

@@ -1,5 +1,3 @@
-/* Art direction · shape: 연결 지도 · job: choose · signature: 기기 경계 표시 */
-/* 간격 기준: 칸 안쪽 여백 18px, 묶음 사이 12·24px, 줄 사이 2·6·8px */
 .shell {
   max-width: 1180px;
 }
@@ -65,7 +63,6 @@ b {
   color: var(--ink-secondary);
 }
 
-/* 기기 경계 표시: 실선은 기기 안에 머물고, 파란 점선은 바깥으로 나간다 */
 .flow {
   --edge: rgba(20, 20, 22, 0.5);
   --line: var(--ink);
@@ -131,7 +128,6 @@ b {
   display: none;
 }
 
-/* 골라 보기: 조건에 맞는 행만 남긴다 */
 .board {
   margin-top: 24px;
   display: grid;
@@ -177,7 +173,6 @@ b {
   display: none;
 }
 
-/* 연결 종류: 좁은 화면에서는 한 줄씩 보고, 넓은 화면에서는 세 줄을 함께 둔다 */
 .tabs {
   position: sticky;
   top: 0;
@@ -303,7 +298,6 @@ b {
   color: var(--ink-muted);
 }
 
-/* 고른 행: 잉크를 뒤집어 지도 위에서 위치를 지킨다 */
 .m:has(details[open]) > details > summary,
 .m:has(details[open]) > details > summary:hover {
   background: var(--ink);
@@ -339,13 +333,11 @@ b {
   border-left-color: #b4c8f3;
 }
 
-/* 단계: 좁은 화면에서는 고른 행 바로 아래, 넓은 화면에서는 오른쪽 패널. 행 글자와 같은 시작선(18px) */
 .detail {
   margin: 0 12px;
   padding: 16px 0;
 }
 
-/* 줄 안에서는 바로 위 행이 이름과 설명을 이미 보여 준다 */
 .lanes .d-head {
   display: none;
 }
@@ -502,7 +494,6 @@ b {
     scroll-padding-top: 64px;
   }
 
-  /* 연결 종류 탭이 제목을 대신한다 */
   .lane-head {
     display: none;
   }
