@@ -6,6 +6,7 @@ import {
   type ComponentType,
   type ReactNode,
 } from "react";
+import { RegistrationClipboard, type CopyRegistration } from "./primitives/RegistrationCode";
 import { MobileKeyboard } from "./primitives/Controls";
 import { BoardScroll, useBoardScroll } from "./primitives/boardScroll";
 import { PanelBack, type PanelStack } from "./primitives/panelBack";
@@ -61,6 +62,7 @@ import { useSourceSync, type SourceSyncController } from "./useSourceSync";
 
 export interface OneAppProps {
   codex?: CodexBridge;
+  copyRegistration?: CopyRegistration;
   homeWidget?: HomeWidget;
   openVerification?: (url: string) => Promise<unknown>;
   sharePrompt?: (message: string) => Promise<unknown>;
@@ -78,6 +80,7 @@ export interface OneAppProps {
   defaultColorScheme?: UnikitColorScheme;
   onColorSchemeChange?: (scheme: UnikitColorScheme) => void;
   healthConnect?: HealthConnectConnector;
+  healthKit?: HealthConnectConnector;
   githubClientId?: string;
 }
 
@@ -276,6 +279,7 @@ function SurfaceSection({
   compiler,
   sourceSync,
   healthConnect,
+  healthKit,
   githubClientId,
   sharePrompt,
   openVerification,
@@ -294,6 +298,7 @@ function SurfaceSection({
   compiler: CompilerController;
   sourceSync: SourceSyncController;
   healthConnect?: HealthConnectConnector;
+  healthKit?: HealthConnectConnector;
   githubClientId?: string;
   openVerification?: OneAppProps["openVerification"];
   sharePrompt?: OneAppProps["sharePrompt"];
@@ -432,6 +437,7 @@ function SurfaceSection({
           compiler={compiler}
           sourceSync={sourceSync}
           healthConnect={healthConnect}
+          healthKit={healthKit}
           githubClientId={githubClientId}
           openVerification={openVerification}
         />
@@ -449,6 +455,7 @@ function Workspace({
   reducedMotion,
   defaultDbPath,
   healthConnect,
+  healthKit,
   githubClientId,
   sharePrompt,
   openVerification,
@@ -456,7 +463,7 @@ function Workspace({
 }: OneAppProps) {
   const engine = useEngine(client, defaultDbPath ?? "");
   const compiler = useCompiler(engine);
-  const sourceSync = useSourceSync(engine, healthConnect);
+  const sourceSync = useSourceSync(engine, healthConnect, healthKit);
   const { snapshot, error, refresh } = engine;
   const previous = useRef<AppSnapshot | undefined>(undefined);
   useEffect(() => {
@@ -581,7 +588,7 @@ function Workspace({
           />
         )}
         <View
-          className="min-h-0 flex-1 bg-background"
+          className="min-h-0 min-w-0 flex-1 bg-background"
           onLayout={({ width }) => setGutter(mobileGutter(width))}
         >
           {snapshot && detail && surface !== "chat" && (
@@ -679,6 +686,7 @@ function Workspace({
                               compiler={compiler}
                               sourceSync={sourceSync}
                               healthConnect={healthConnect}
+                              healthKit={healthKit}
                               githubClientId={githubClientId}
                               sharePrompt={sharePrompt}
                               openVerification={openVerification}
@@ -727,7 +735,9 @@ export function OneApp(props: OneAppProps) {
         >
           <ReducedMotion.Provider value={props.reducedMotion ?? true}>
             <MobileKeyboard.Provider value={props.platformKind === "mobile"}>
-              <Workspace {...props} />
+              <RegistrationClipboard.Provider value={props.copyRegistration}>
+                <Workspace {...props} />
+              </RegistrationClipboard.Provider>
             </MobileKeyboard.Provider>
           </ReducedMotion.Provider>
         </CanvasTextContext.Provider>

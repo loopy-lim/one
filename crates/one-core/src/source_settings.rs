@@ -41,7 +41,12 @@ impl Engine {
         }
         let before = self.source_settings(source)?;
         let changed_usage_key = source == Source::Usage && before.token != input.token.trim();
-        let keeps_sync_history = !changed_usage_key && (input.real_data || !before.real_data);
+        let changed_github = source == Source::Github
+            && (before.account != account
+                || before.repos != repos
+                || before.token != input.token.trim());
+        let keeps_sync_history =
+            !changed_usage_key && !changed_github && (input.real_data || !before.real_data);
         let settings = SourceSettings {
             source: source.as_str().to_string(),
             real_data: input.real_data,
@@ -53,6 +58,7 @@ impl Engine {
             updated_at: now(),
             last_sync_at: before.last_sync_at.filter(|_| keeps_sync_history),
             last_sync_detail: before.last_sync_detail.filter(|_| keeps_sync_history),
+            last_sync_outcome: before.last_sync_outcome.filter(|_| keeps_sync_history),
         };
         self.store.save_source_settings(&settings)?;
         if changed_usage_key {
@@ -76,6 +82,7 @@ impl Engine {
         let mut settings = self.source_settings(source)?;
         settings.last_sync_at = Some(now());
         settings.last_sync_detail = Some(truncate(&input.detail));
+        settings.last_sync_outcome = Some(input.outcome.clone());
         self.store.save_source_settings(&settings)?;
         Ok(settings)
     }
@@ -113,6 +120,7 @@ fn default_settings(source: &str) -> SourceSettings {
         updated_at: String::new(),
         last_sync_at: None,
         last_sync_detail: None,
+        last_sync_outcome: None,
     }
 }
 

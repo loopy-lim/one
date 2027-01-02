@@ -15,15 +15,20 @@ function point(record: DailyRecord): HealthDailyPoint {
   };
 }
 
+function native() {
+  if (!NativeOneHealthConnect) throw new Error("이 기기에서는 Health Connect를 쓸 수 없습니다");
+  return NativeOneHealthConnect;
+}
+
 export const healthConnectConnector: HealthConnectConnector = {
   status: async () => {
-    const status = await NativeOneHealthConnect.getStatus();
+    const status = await native().getStatus();
     return status === "available" || status === "needs_update" ? status : "unavailable";
   },
-  hasAccess: () => NativeOneHealthConnect.hasAccess(),
-  requestAccess: () => NativeOneHealthConnect.requestAccess(),
+  hasAccess: () => native().hasAccess(),
+  requestAccess: () => native().requestAccess(),
   readDaily: async (today, days) => {
-    const records = (await NativeOneHealthConnect.readDaily(today, days)) as DailyRecord[];
+    const records = (await native().readDaily(today, days)) as DailyRecord[];
     return (Array.isArray(records) ? records : []).map(point);
   },
 };

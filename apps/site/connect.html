@@ -53,7 +53,9 @@
         <div class="lanes">
         <section class="lane" id="lane-ai" role="tabpanel" aria-labelledby="tab-ai">
           <h2 class="lane-head">AI 연결</h2>
-          <p>Android 실험판에서는 설정 → ChatGPT에서 로그인하거나 연결을 해제할 수 있어요. OpenAI에서 직접 기기 코드를 승인하면 위젯 요청은 Codex로 전송됩니다.</p>
+          <p>Android 실험판에서는 설정 → ChatGPT에서 로그인하거나 연결을 해제할 수 있어요. OpenAI에서 직접 기기 코드를 승인하면 위젯 요청은 Codex로 전송됩니다. 구독 한도는 설정 → 데이터 연결 → AI 구독 한도 → 한도 조회에서 확인하고, 5시간·주간 잔여율을 각각 보드에 추가할 수 있어요. 비공식 연결이라 서비스 변경에 따라 조회가 중단될 수 있어요.</p>
+          <p>AI 구독 한도 → Gemini → Google 승인 후 조회는 Android에서 기존 Gemini Code Assist 프로젝트와 모델별 한도를 확인해요. Google Cloud 전체 접근 권한이 필요하고 비공식 조회 경로라 계정과 앱 등록에 따라 실패할 수 있어요.</p>
+          <p>AI 구독 한도 → Claude는 Claude Code의 상태 표시줄에서 공유한 한도를 읽어요. 개인 HTTPS 서버에 <code>scripts/claude-quota.ts</code>를 설정한 뒤 서버 주소와 One 한도 공유 키를 입력하세요. Claude 로그인이나 세션 토큰은 사용하지 않아요. 키를 변경했으면 새 키로 조회한 뒤 각 위젯에서 <b>이 기간의 공유 키 교체</b>를 누르세요.</p>
           <ul class="rows">
             <li class="m" id="m-preset" data-tags="nokey free">
               <details>
@@ -124,7 +126,7 @@
                     <p class="d-tag">내 PC나 폰에서 돌리는 OpenAI 호환 서버와 대화해요.</p>
                   </div>
                   <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>베타 AI 및 서버</b><i aria-hidden="true">›</i><b>개인 서버</b></p>
-                  <ol class="steps"><li>LM Studio, Ollama, llama.cpp 서버를 켜요</li><li><b>개인 서버</b>를 고르고 서버 주소를 입력해요. <b>http://192.168.0.7:1234</b>처럼 호스트만 적으면 <b>/v1</b>을 붙여요</li><li>모델 이름은 그 서버 모델 목록의 id</li><li><b>API 키 (선택)</b>은 비워 두고 <b>저장</b> → <b>연결 확인</b></li></ol>
+                  <ol class="steps"><li>LM Studio, Ollama, llama.cpp 서버를 켜요</li><li><b>개인 서버</b>를 고르고 서버 주소를 입력해요. <b>http://192.168.0.7:1234</b>처럼 호스트만 적으면 <b>/v1</b>을 붙여요</li><li><b>서버에서 모델 불러오기</b>로 선택하거나 모델 ID를 입력해요. 저장 후 만들기 상단에서도 바꿀 수 있어요.</li><li><b>API 키 (선택)</b>은 비워 두고 <b>저장</b> → <b>연결 확인</b></li></ol>
                   <dl class="facts"><div><dt>기록</dt><dd>지표 요약</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>내 PC·서버</dd></div><div><dt>요금</dt><dd>추가 요금 없음</dd></div></dl>
                   <ul class="notes"><li>지표 요약(누적 일수·최근 값·7일 평균)만 내 서버로 가요.</li><li>HTTP 주소에서는 키를 사용할 수 없어요.</li><li>폰에서 PC의 LAN 포트로 직접 접근할 수 없으면 Tailscale 같은 VPN 주소(<b>https://…</b>)를 쓰세요.</li></ul>
                 </div>
@@ -174,7 +176,7 @@
                     <p class="d-tag">내 API 키로 OpenAI·OpenRouter 모델을 써요.</p>
                   </div>
                   <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>베타 AI 및 서버</b><i aria-hidden="true">›</i><b>클라우드 API</b></p>
-                  <ol class="steps"><li><b>클라우드 API</b>를 고르고 <b>OpenAI</b>, <b>OpenRouter</b> 또는 <b>직접 입력</b>을 선택해요</li><li>API 키와 모델 이름을 입력해요 (예: <b>gpt-4.1-mini</b>)</li><li><b>저장</b> → <b>연결 확인</b></li></ol>
+                  <ol class="steps"><li><b>클라우드 API</b>를 고르고 <b>OpenAI</b>, <b>OpenRouter</b> 또는 <b>직접 입력</b>을 선택해요</li><li>API 키를 입력하고 <b>서버에서 모델 불러오기</b>로 선택하거나 이름을 입력해요.</li><li><b>저장</b> → <b>연결 확인</b></li></ol>
                   <dl class="facts"><div><dt>기록</dt><dd>지표 요약</dd></div><div><dt>키</dt><dd>암호화해 기기에 보관</dd></div><div><dt>준비물</dt><dd>API 키</dd></div><div><dt>요금</dt><dd>제공자 요금</dd></div></dl>
                   <ul class="notes"><li>지표 요약(누적 일수·최근 값·7일 평균)과 키는 해당 제공자로만 가요.</li><li><b>위젯 자동 제안</b>을 켜면 새 기록이 쌓일 때 요청해 요금이 생길 수 있어요.</li></ul>
                 </div>
@@ -282,7 +284,7 @@
                   <p class="d-path"><span class="d-path-label">앱에서</span><b>설정</b><i aria-hidden="true">›</i><b>데이터 연결</b><i aria-hidden="true">›</i><b>Health Connect</b><i aria-hidden="true">›</i><b>실제 연결</b></p>
                   <ol class="steps"><li>Health Connect 행의 <b>실제 연결</b></li><li>권한 요청에서 <b>걸음 수</b>와 <b>수면 세션</b>을 허용해요</li><li>하루 걸음 합계와 수면 시간이 각 지표로 쌓여요</li></ol>
                   <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>Android · 걸음·수면 권한</dd></div><div><dt>요금</dt><dd>무료</dd></div></dl>
-                  <ul class="notes"><li>Android에서만 쓸 수 있어요. iOS에는 실제 연결 단추가 없어요. HealthKit 실제 연결은 아직 없어요.</li><li>AI 연결이나 자동 성장을 켜면 요약 통계만 설정한 모델 서버로 가요.</li></ul>
+                  <ul class="notes"><li>Android에서만 쓸 수 있어요. iPhone은 HealthKit 행의 실제 연결을 사용해요.</li><li>AI 연결이나 자동 성장을 켜면 요약 통계만 설정한 모델 서버로 가요.</li></ul>
                 </div>
               </details>
             </li>
@@ -411,9 +413,9 @@
                     <p class="d-tag">키 없이 누구나 읽을 수 있는 HTTPS 주소에서 값을 가져와요.</p>
                   </div>
                   <p class="d-path"><span class="d-path-label">앱에서</span><b>오늘의 보드</b><i aria-hidden="true">›</i><b>새 위젯</b></p>
-                  <ol class="steps"><li><b>새 위젯</b>에서 서비스와 원하는 값을 적어요. “주문액 위젯 만들어줘, orders.example.org”</li><li>AI가 올린 <b>{이름} 조회를 허용할까요?</b> 카드에서 주소, 숫자 항목, 조회 횟수를 확인해요</li><li><b>한 번 조회해 미리보기</b></li><li>갱신 간격을 고르고 <b>보드에 추가</b> — 이때 연결이 저장돼요</li></ol>
+                  <ol class="steps"><li><b>만들기 → API 연결</b>에서 영문 서비스 이름으로 <b>공개 목록 검색</b>을 눌러 조회 항목을 선택해요. 주소를 알면 <b>주소 직접 입력</b>을 누르세요.</li><li><b>한 번 조회</b>를 눌러요. OpenAPI 문서면 GET 경로를 고르고 주소를 확인한 뒤 다시 조회하세요.</li><li>원하는 숫자와 갱신 간격을 고르고 <b>위젯 미리보기 → 연결하고 추가</b>를 눌러요.</li></ol>
                   <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>없음</dd></div><div><dt>준비물</dt><dd>공개 HTTPS 주소</dd></div><div><dt>요금</dt><dd>서비스 정책</dd></div></dl>
-                  <ul class="notes"><li>GET이라고 부작용이나 비용이 없는 건 아니에요. 공식 주소와 권한을 직접 확인하세요.</li><li>키는 대화나 URL에 넣지 말고 카드의 입력창에만 적으세요.</li><li>HTTPS GET과 JSON 1 MiB 응답까지 조회해요. 임의 코드는 실행하지 않아요.</li></ul>
+                  <ul class="notes"><li>APIs.guru의 공개 목록은 최신 정보나 공식 인증을 보장하지 않아요. GET도 비용이 들 수 있으니 서비스의 공식 주소와 권한을 확인하세요.</li><li>키는 대화나 URL에 넣지 말고 카드의 입력창에만 적으세요.</li><li>HTTPS GET과 JSON 1 MiB 응답까지 조회해요. 임의 코드는 실행하지 않아요.</li></ul>
                 </div>
               </details>
             </li>
@@ -436,7 +438,7 @@
                     <p class="d-tag">Bearer나 x-api-key로 인증하는 서비스의 값을 가져와요.</p>
                   </div>
                   <p class="d-path"><span class="d-path-label">앱에서</span><b>오늘의 보드</b><i aria-hidden="true">›</i><b>새 위젯</b></p>
-                  <ol class="steps"><li><b>새 위젯</b>에서 서비스와 원하는 값을 적어요</li><li>제안 카드의 <b>API 키</b> 칸에 키를 입력해요 — <b>대화 대신 여기에 입력하세요</b></li><li><b>한 번 조회해 미리보기</b> 뒤 <b>보드에 추가</b></li></ol>
+                  <ol class="steps"><li><b>만들기 → API 연결</b>에서 공식 주소와 인증 방식을 확인해요.</li><li>키는 대화나 주소가 아닌 <b>읽기 전용 API 키</b> 칸에 입력하고 <b>한 번 조회</b>를 눌러요.</li><li>값을 고르고 <b>위젯 미리보기 → 연결하고 추가</b>를 눌러요.</li></ol>
                   <dl class="facts"><div><dt>기록</dt><dd>안 나감</dd></div><div><dt>키</dt><dd>암호화해 기기에 보관</dd></div><div><dt>준비물</dt><dd>그 서비스의 API 키</dd></div><div><dt>요금</dt><dd>서비스 정책</dd></div></dl>
                   <ul class="notes"><li>인증 정보는 AI에 보내지 않아요. 키는 암호화해 기기에 두고 그 서버로만 보내요.</li></ul>
                 </div>

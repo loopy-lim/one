@@ -24,7 +24,8 @@ import {
   COMPILER_MODES,
 } from "../compilerText";
 import { CredentialField } from "./Security";
-import { MANAGED_AI_BASE_URL, MANAGED_AI_MODEL } from "@one/core-client/compiler";
+import { compilerModels, MANAGED_AI_BASE_URL, MANAGED_AI_MODEL } from "@one/core-client/compiler";
+import { ModelPicker } from "./ModelPicker";
 import type { AppSnapshot } from "@one/core-client/contract";
 import { apiScope, OPENROUTER } from "@one/core-client/security";
 import type { CompilerController } from "../useCompiler";
@@ -50,6 +51,7 @@ export function CompilerSettingsCard({
   const { state, running } = compiler;
   const [draft, setDraft] = useState<CompilerDraft>();
   const [message, setMessage] = useState<string>();
+  const [listing, setListing] = useState<CompilerDraft>();
   const [probing, setProbing] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [confirmRemoval, setConfirmRemoval] = useState(false);
@@ -287,6 +289,29 @@ export function CompilerSettingsCard({
                 onChange={(value) => set("apiKey", value)}
                 placeholder={draft.mode === "byok" ? "발급받은 API 키" : "없으면 생략"}
               />
+            )}
+            {(!isManaged || advanced || customManaged) && draft.baseUrl.trim() && (
+              <View className="gap-2">
+                <Button
+                  variant="outline"
+                  disabled={!idle || probing || (draft.mode === "byok" && !draft.apiKey.trim())}
+                  aria-expanded={listing === draft}
+                  onPress={() => setListing(listing === draft ? undefined : draft)}
+                >
+                  {listing === draft ? "모델 목록 닫기" : "서버에서 모델 불러오기"}
+                </Button>
+                {listing === draft && (
+                  <ModelPicker
+                    current={draft.model}
+                    busy={!idle || probing}
+                    load={(signal) => compilerModels(draft, { signal })}
+                    choose={(id) => {
+                      set("model", id);
+                      setListing(undefined);
+                    }}
+                  />
+                )}
+              </View>
             )}
             <Button
               variant="ghost"

@@ -111,6 +111,42 @@ fn real_and_sample_data_never_mix_for_one_source() {
 }
 
 #[test]
+fn old_source_settings_keep_their_history_until_the_next_sync() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("old.sqlite");
+    let path = path.to_str().unwrap();
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE source_settings (
+            source TEXT PRIMARY KEY, real_data INTEGER, account TEXT, token TEXT,
+            repos TEXT, sync_days INTEGER, auto_sync INTEGER, updated_at TEXT,
+            last_sync_at TEXT, last_sync_detail TEXT
+        );
+        INSERT INTO source_settings VALUES ('github', 1, 'example', '', '[]', 30, 1, '', 'then', 'old');",
+    )
+    .unwrap();
+    drop(conn);
+    let mut engine = Engine::open(path).unwrap();
+    let old = &engine.snapshot().unwrap().source_settings[0];
+    assert_eq!(old.last_sync_detail.as_deref(), Some("old"));
+    assert!(old.last_sync_outcome.is_none());
+    engine
+        .record_source_sync(&RecordSourceSyncInput {
+            source: "github".into(),
+            outcome: "accepted".into(),
+            detail: "new".into(),
+        })
+        .unwrap();
+    let current = &engine.snapshot().unwrap().source_settings[0];
+    assert_eq!(current.last_sync_outcome.as_deref(), Some("accepted"));
+    let switched = engine
+        .update_source_settings(&settings("github", true, "other", &[]))
+        .unwrap();
+    assert!(switched.last_sync_outcome.is_none());
+    assert!(switched.last_sync_detail.is_none());
+}
+
+#[test]
 fn sync_results_are_recorded_on_the_source_and_survive_reopen() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("one.sqlite");
@@ -147,6 +183,7 @@ fn sync_results_are_recorded_on_the_source_and_survive_reopen() {
     assert_eq!(github.account, "loopy-lim");
     assert_eq!(github.repos, ["one"]);
     assert!(github.last_sync_at.is_some());
+    assert_eq!(github.last_sync_outcome.as_deref(), Some("failed"));
     assert_eq!(
         github
             .last_sync_detail
@@ -165,6 +202,7 @@ fn sync_results_are_recorded_on_the_source_and_survive_reopen() {
         .unwrap();
     assert!(!cleared.real_data);
     assert!(cleared.last_sync_at.is_none());
+    assert!(cleared.last_sync_outcome.is_none());
     assert!(cleared.token.is_empty());
     assert_eq!(cleared.sync_days, 30);
 }

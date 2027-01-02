@@ -9,6 +9,7 @@ export const sourceLabels = [
 const topics: Record<string, RegExp> = {
   github: /github|깃허브|깃헙|깃허부|커밋|저장소/,
   usage: /openrouter|오픈라우터|api사용량|api비용|ai한도|ai잔여/,
+  subscriptions: /구독한도|구독잔여/,
   codex: /chatgpt|챗지피티|챗gpt|codex|코덱스/,
   ai: /(?:^|[^a-z])(?:open)?ai(?![a-z])|에이아이|베타|개인서버|클라우드api|ollama|올라마/,
   healthkit: /healthkit|헬스킷|애플건강/,
@@ -24,8 +25,21 @@ function normalize(text: string) {
   return text.toLowerCase().replace(/[\s.,?!。？！]/g, "");
 }
 
+export function subscriptionProvider(text: string) {
+  const input = normalize(text);
+  if (/gemini|제미나이/.test(input)) return "gemini";
+  if (/claude|클로드/.test(input)) return "claude";
+  if (topics.codex!.test(input)) return "codex";
+}
+
 export function setupDestination(text: string): { page?: string } | undefined {
   const input = normalize(text);
+  if (
+    (subscriptionProvider(input) || input.includes("구독")) &&
+    /한도|잔여|남은|얼마나남|사용량|쿼터|quota|limits?/.test(input) &&
+    !/https?:|openrouter|오픈라우터|api(?!로)|직접기록|직접입력|제목/.test(input)
+  )
+    return { page: "subscriptions" };
   if (!input || /위젯|제목|배치|카드|달력|그래프|링|원형|히트맵|숫자|추이|추세/.test(input)) return;
   if (/만들|그려|요약|목표\d|\d+일|연결해(?:서|주고)|연결하고(?!싶)/.test(input)) return;
   if (

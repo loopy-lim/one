@@ -21,7 +21,10 @@ export function ConnectedWidget({
   engine: Engine;
   go: (tab: string, id?: string) => void;
 }) {
-  const options = starterOptions.filter((option) => option.source === source);
+  const options = starterOptions.filter(
+    (option) =>
+      option.source === source || (source === "healthkit" && option.source === "health_connect"),
+  );
   const [choice, setChoice] = useState<string>();
   const [preview, setPreview] = useState<{
     json: string;

@@ -2,6 +2,7 @@ import { createContext, useContext, useState } from "react";
 import { ChartCircle, ChartPath, ChartRect, ChartSurface } from "@unikit-bridge/ui/chart";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 import { drawDesign, type Design } from "@one/core-client/design";
+import { scaleCanvasIconPath, type CanvasIcon } from "@one/core-client/designIcons";
 import type { HydratedQueryResult } from "@one/core-client/contract";
 
 export const CanvasTextContext = createContext<{ allowFontScaling?: boolean }>({});
@@ -107,6 +108,20 @@ export function DesignCanvas({ design, query }: { design: Design; query: Hydrate
                   {l.fraction > 0 && (
                     <ChartPath d={arc} stroke={l.color} strokeWidth={strokeW} fill="none" />
                   )}
+                </ChartSurface>
+              </View>
+            );
+          }
+          if (l.kind === "image" && l.icon) {
+            return (
+              <View key={i} className="absolute" style={frame}>
+                <ChartSurface width={w} height={h} accessibilityLabel={l.icon}>
+                  <ChartPath
+                    d={scaleCanvasIconPath(l.icon as CanvasIcon, w, h)}
+                    fill="none"
+                    stroke={l.color}
+                    strokeWidth={Math.max(1.2 * scale, Math.min(w, h) * 0.075)}
+                  />
                 </ChartSurface>
               </View>
             );

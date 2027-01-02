@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ComponentRef } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { Button, submitOnEnter } from "../primitives/Controls";
 import { OneIcon } from "../primitives/OneIcon";
 import { Reveal } from "../primitives/Reveal";
@@ -6,6 +6,7 @@ import { Card, CardContent, Spinner, Textarea, toast } from "@unikit-bridge/ui";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  ChevronDownIcon,
   ScrollView,
   Text,
   TextInput,
@@ -14,7 +15,11 @@ import {
 import { ChartCircle, ChartSurface } from "@unikit-bridge/ui/chart";
 import { activityOf, compatibleData } from "@one/core-client/activity";
 import { creationError } from "./creationError";
-import { requestChatCompletion } from "@one/core-client/compiler";
+import { compilerModels, requestChatCompletion } from "@one/core-client/compiler";
+import { compilerDraftOf } from "../compilerText";
+import { ModelPicker } from "./ModelPicker";
+import { ApiFinder, type AiDiscovery } from "./ApiFinder";
+import { apiSearchQuery, metricProposal, suggestedMetric } from "@one/core-client/apiDirectory";
 import type { ApiProposal } from "@one/core-client/api";
 import type { HydratedArtifact } from "@one/core-client/contract";
 import {
@@ -44,6 +49,7 @@ import { ActivityActions } from "./ActivityActions";
 import { ApiPermission, type ApiDraft } from "./ApiPermission";
 import { CodexModelPicker, useCodex } from "./CodexConnection";
 import {
+  apiDiscoveryPrompt,
   chatPrompt,
   isSimpleMetricRequest,
   localReply,
@@ -52,7 +58,7 @@ import {
   recipeOf,
   type Turn,
 } from "./widgetChat";
-import { setupDestination } from "./setup";
+import { setupDestination, subscriptionProvider } from "./setup";
 import { chatSelection, widgetSet } from "./chatSelection";
 
 const quickStarts = [
@@ -126,7 +132,10 @@ export function WidgetComposer({
   const [external, setExternal] = useState(false);
   const [configure, setConfigure] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [manual, setManual] = useState<false | "record" | "grid">(false);
+  const [manual, setManual] = useState<false | "record" | "grid" | "api">(false);
+  const [finderQuery, setFinderQuery] = useState("");
+  const [serverSelected, setServerSelected] = useState(false);
+  const [savingModel, setSavingModel] = useState(false);
   const [offline, setOffline] = useState<false | "manual" | "user">(false);
   const [styles, setStyles] = useState(false);
   const [discarding, setDiscarding] = useState(false);
@@ -157,24 +166,40 @@ export function WidgetComposer({
         })
       : [];
   const login = useCodex();
-  const codex = login?.status === "ready" && !offline ? login.bridge : undefined;
-  const settings =
-    !offline && !codex && compiler.state?.ready ? compiler.state.settings : undefined;
-  const authBusy = !offline && login && !["ready", "off"].includes(login.status);
-  const busy = !!pending || !!login?.savingModel || engine.busy || compiler.running !== "idle";
+  const server = compiler.state?.ready ? compiler.state.settings : undefined;
+  const serverLabel =
+    server?.mode === "managed"
+      ? "One 베타 AI"
+      : server?.mode === "byok"
+        ? "클라우드 AI"
+        : "개인 서버";
+  const preferServer = serverSelected && !!server;
+  const codex = login?.status === "ready" && !offline && !preferServer ? login.bridge : undefined;
+  const settings = !offline && !codex ? server : undefined;
+  const authBusy = !offline && !preferServer && login && !["ready", "off"].includes(login.status);
+  const busy =
+    !!pending || savingModel || !!login?.savingModel || engine.busy || compiler.running !== "idle";
   const text = request.trim();
   const creating = !item && !external;
-  const setup = creating ? setupDestination(text) : undefined;
+  const apiUrl = creating ? text.match(/https?:\/\/[^\s]+/i)?.[0] : undefined;
+  const suggestion = creating && !apiUrl ? suggestedMetric(text) : undefined;
+  const searchQuery = creating ? apiSearchQuery(text) : undefined;
+  const setup = creating && !apiUrl && !suggestion ? setupDestination(text) : undefined;
+  const explore = !!apiUrl || !!suggestion || (!setup && searchQuery !== undefined);
   const selection = !external && !record && !draft?.api ? chatSelection(text) : undefined;
   const simple =
     (creating && isSimpleMetricRequest(text, turns)) ||
     (!!item && (!!selection || (!!recipe?.extraMetrics && !external && !draft?.api)));
+  const serverSession = useMemo(
+    () => Symbol("compiler"),
+    [server?.mode, server?.baseUrl, server?.apiKey],
+  );
   const audience = external
     ? "external"
     : codex
       ? `codex:${login?.session}`
       : settings
-        ? `${settings.mode}:${settings.updatedAt}`
+        ? serverSession
         : undefined;
   const promptFor = (input: string) =>
     chatPrompt(
@@ -185,6 +210,20 @@ export function WidgetComposer({
         .map(({ request, answer }) => ({ request, answer })),
       input,
     );
+  async function askAiForApi(query: string): Promise<AiDiscovery> {
+    const prompt = apiDiscoveryPrompt(sources, query);
+    const reply = codex
+      ? await codex.generate(prompt)
+      : await requestChatCompletion(settings!, [{ role: "user", content: prompt }]);
+    const result = parseReply(reply);
+    if (result.proposal) return { kind: "proposal", proposal: result.proposal };
+    if (result.findApi) return { kind: "findApi", query: result.findApi };
+    if (result.question) return { kind: "question", message: result.question };
+    return {
+      kind: "question",
+      message: "연결할 주소를 찾지 못했어요. 서비스의 영문 이름을 공개 목록에서 검색해 보세요.",
+    };
+  }
   const goals = Object.fromEntries(
     (snapshot?.policies ?? [])
       .filter((p) => p.actionType === "goal_target" && Number(p.parameters.targetValue) > 0)
@@ -303,12 +342,36 @@ export function WidgetComposer({
     }
   }
 
+  function openFinder(query: string) {
+    setFinderQuery(apiSearchQuery(query) ?? query);
+    setManual("api");
+  }
+  function offerMetric(proposal: ApiProposal) {
+    setManual(false);
+    setError("");
+    setRequest("");
+    setProposal(proposal);
+    setTurns((prev) => [
+      ...prev,
+      {
+        request: text || proposal.plan.name,
+        answer: `${proposal.publisher}에서 조회할 수 있어요. 주소와 항목을 확인해 주세요.`,
+      },
+    ]);
+  }
   async function send() {
     const input = text;
-    if (sending.current || busy || authBusy || !input || (external && !reply.trim())) return;
+    if (sending.current || busy || !input || (external && !reply.trim())) return;
+    if (suggestion) return offerMetric(metricProposal(suggestion));
+    if (explore) return openFinder(input);
+    if (authBusy) return;
     if (setup) {
       setRequest("");
-      go("lab", setup.page);
+      go(
+        "lab",
+        setup.page,
+        setup.page === "subscriptions" ? subscriptionProvider(input) : undefined,
+      );
       return;
     }
     sending.current = true;
@@ -344,6 +407,11 @@ export function WidgetComposer({
       }
       if (!visible.current) return;
       let answer = result.question ?? "";
+      if (result.findApi) {
+        if (item || upcoming.length) throw new Error("새 연결은 새 대화에서 만들어 주세요.");
+        openFinder(result.findApi);
+        return;
+      }
       if (result.proposal) {
         if (parentId || upcoming.length) throw new Error("새 연결은 새 대화에서 만들어 주세요.");
         setProposal(result.proposal);
@@ -521,7 +589,7 @@ export function WidgetComposer({
     return true;
   }
   useEffect(
-    () => (active ? subscribeBack?.(goBack) : undefined),
+    () => (active && manual !== "api" ? subscribeBack?.(goBack) : undefined),
     [
       active,
       subscribeBack,
@@ -544,7 +612,7 @@ export function WidgetComposer({
     ],
   );
   useEffect(() => {
-    if (active && (manual || editing)) onFooterHeight(0);
+    if (active && (manual || editing)) onFooterHeight?.(0);
   }, [active, manual, editing, onFooterHeight]);
   if (parentId && !parent) return <Button onPress={() => go("pinned")}>보드로 돌아가기</Button>;
   if (savedId)
@@ -560,6 +628,24 @@ export function WidgetComposer({
     );
   const activeTheme = item && detectThemeId(designOf(item));
   const latest = turns.at(-1);
+  if (manual === "api")
+    return active ? (
+      <ApiFinder
+        query={finderQuery}
+        aiAsk={codex || settings ? askAiForApi : undefined}
+        onProposal={offerMetric}
+        engine={engine}
+        initial={apiUrl ?? ""}
+        subscribeBack={subscribeBack}
+        close={() => setManual(false)}
+        onPreview={(item, api) => {
+          reset();
+          setManual(false);
+          setOffline((mode) => mode || "manual");
+          setDraft({ item, api, recipeJson: api.recipeJson });
+        }}
+      />
+    ) : null;
   if (manual === "grid" || (editing && recipe?.extraMetrics))
     return (
       <MetricGridBuilder
@@ -616,17 +702,9 @@ export function WidgetComposer({
         </View>
       </ScrollView>
     );
-  const empty = !turns.length && !item && !pending && !external && !configure;
+  const empty = !turns.length && !item && !pending && !external && !configure && !proposal;
   const reviewing = !discarding && (studio || (draft && !configure && !proposal && !external));
-  const aiLabel = codex
-    ? "Codex"
-    : !settings
-      ? "AI 연결"
-      : settings.mode === "managed"
-        ? "One 베타 AI"
-        : settings.mode === "byok"
-          ? "클라우드 AI"
-          : "개인 서버";
+  const aiLabel = codex ? "Codex" : !settings ? "AI 연결" : serverLabel;
   const more = !pending && !settings && !codex && latest && !item && !external && !proposal;
   const saveLabel = draft?.api
     ? "연결하고 추가"
@@ -642,7 +720,18 @@ export function WidgetComposer({
     "물과 독서 같이 보여줘",
     "메모, 타이머 따로 만들어줘",
   ];
-  const model = codex && !external ? login?.model : undefined;
+  const model = !external && !authBusy ? (codex ? login?.model : settings?.model) : undefined;
+  const modeLabel = external ? "외부 AI" : offline ? "기기 모드" : authBusy ? "연결 확인" : aiLabel;
+  async function saveModel(model: string) {
+    if (!settings || busy) return;
+    setSavingModel(true);
+    try {
+      await compiler.save({ ...compilerDraftOf(settings), model });
+      setConfigure(false);
+    } finally {
+      setSavingModel(false);
+    }
+  }
   const sendHint = simple
     ? "기기에서 미리보기"
     : `${external ? "외부 AI 공유" : `${aiLabel}에 전송`} · 비밀번호와 키는 제외하세요.`;
@@ -667,7 +756,7 @@ export function WidgetComposer({
       scroll.current?.scrollTo({ y: contentHeight.current, animated: false });
   };
   return (
-    <View className="w-full max-w-2xl min-h-0 flex-1 self-center bg-background web:md:max-h-128 web:md:my-auto">
+    <View className="w-full max-w-2xl min-h-0 flex-1 self-center bg-background web:md:max-h-192 web:md:my-auto">
       <View className="flex-row items-center justify-between gap-1 px-2 py-1">
         <Button size="icon" variant="ghost" accessibilityLabel="뒤로" onPress={goBack}>
           <ArrowLeftIcon className="size-5 text-foreground" />
@@ -719,14 +808,27 @@ export function WidgetComposer({
             size="sm"
             variant="ghost"
             disabled={busy}
+            className="max-w-48 shrink rounded-full bg-muted px-3"
             aria-expanded={configure}
-            accessibilityLabel={model && !configure ? `모델 변경: ${model}` : undefined}
+            accessibilityLabel={configure ? "닫기" : model ? `모델 변경: ${model}` : modeLabel}
             onPress={() => {
               if (!configure) scroll.current?.scrollTo({ y: 0, animated: false });
               setConfigure(!configure);
             }}
           >
-            {configure ? "닫기" : offline ? "기기 모드" : model ? `${model} ▾` : aiLabel}
+            {configure ? (
+              "닫기"
+            ) : model ? (
+              <Text
+                numberOfLines={1}
+                className="min-w-0 shrink text-sm font-medium text-foreground web:truncate"
+              >
+                {model}
+              </Text>
+            ) : (
+              modeLabel
+            )}
+            {!configure && <ChevronDownIcon className="size-4 text-muted-foreground" />}
           </Button>
         )}
       </View>
@@ -767,18 +869,62 @@ export function WidgetComposer({
               </Text>
             </View>
           )}
-          {!studio && active && authBusy && login.status !== "loading" && (
+          {!studio && active && authBusy && !proposal && login.status !== "loading" && (
             <Button variant="outline" onPress={() => go("lab", "codex")}>
               ChatGPT 연결 확인
             </Button>
           )}
-          {!studio && active && configure && !authBusy && (
-            <View className="gap-3">
-              {model && login && (
-                <CodexModelPicker login={login} busy={busy} close={() => setConfigure(false)} />
+          {!studio && active && configure && (
+            <View className="w-full max-w-lg gap-2 self-center pt-2">
+              {!!model && (
+                <View className="flex-row items-center justify-between gap-2">
+                  <Text className="text-base font-semibold text-foreground">{aiLabel} 모델</Text>
+                  {server && login?.status === "ready" && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={busy}
+                      onPress={() => setServerSelected(!!codex)}
+                    >
+                      {codex ? `${serverLabel} 사용` : "Codex 사용"}
+                    </Button>
+                  )}
+                </View>
               )}
+              {model && codex && login && (
+                <CodexModelPicker
+                  key={login.session}
+                  login={login}
+                  busy={busy}
+                  close={() => setConfigure(false)}
+                />
+              )}
+              {model && settings && (
+                <ModelPicker
+                  key={`${settings.baseUrl}:${settings.updatedAt}`}
+                  current={model}
+                  busy={busy}
+                  load={(signal) => compilerModels(settings, { signal })}
+                  choose={saveModel}
+                />
+              )}
+              {model && settings?.autoGrow && (
+                <Text className="text-xs text-muted-foreground">
+                  선택한 모델은 자동 위젯 제안에도 사용해요.
+                </Text>
+              )}
+              {authBusy && server && (
+                <Button variant="outline" disabled={busy} onPress={() => setServerSelected(true)}>
+                  {serverLabel} 사용
+                </Button>
+              )}
+              <Text className="border-t border-border pt-3 text-sm font-semibold text-foreground">
+                대화 방식
+              </Text>
               <Button
-                variant="outline"
+                variant="ghost"
+                className="justify-start"
+                disabled={busy}
                 onPress={() => {
                   setExternal(!external);
                   setConfigure(false);
@@ -788,9 +934,11 @@ export function WidgetComposer({
               >
                 {external ? "앱에서 대화" : "외부 AI 복사"}
               </Button>
-              {(login?.status === "ready" || compiler.state?.ready) && (
+              {(login?.status === "ready" || server || authBusy) && (
                 <Button
-                  variant="outline"
+                  variant="ghost"
+                  className="justify-start"
+                  disabled={busy}
                   onPress={() => {
                     setOffline(offline ? false : "user");
                     setConfigure(false);
@@ -802,7 +950,9 @@ export function WidgetComposer({
               )}
               {login && (
                 <Button
-                  variant="outline"
+                  variant="ghost"
+                  className="justify-start"
+                  disabled={busy}
                   onPress={() => {
                     setConfigure(false);
                     go("lab", "codex");
@@ -812,7 +962,9 @@ export function WidgetComposer({
                 </Button>
               )}
               <Button
-                variant="outline"
+                variant="ghost"
+                className="justify-start"
+                disabled={busy}
                 onPress={() => {
                   setConfigure(false);
                   go("lab", "ai");
@@ -823,11 +975,29 @@ export function WidgetComposer({
             </View>
           )}
           {empty && (
-            <View className="gap-2 pt-1">
-              <Text className="text-xl font-semibold text-foreground">무엇을 기록할까요?</Text>
-              <Text className="text-sm text-muted-foreground">
-                아래에 적거나 바로 시작할 도구를 고르세요.
+            <View className="gap-2 pt-4">
+              <Text className="text-2xl font-semibold tracking-tight text-foreground">
+                어떤 위젯을 만들까요?
               </Text>
+              <Text className="pb-2 text-sm text-muted-foreground">
+                원하는 정보나 서비스 이름을 적어 보세요.
+              </Text>
+              <Button
+                variant="outline"
+                className="justify-start gap-3 rounded-xl px-3 py-3"
+                disabled={busy}
+                accessibilityLabel="API 연결"
+                onPress={() => openFinder(text)}
+              >
+                <OneIcon name="metric" />
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <Text className="text-sm font-semibold text-foreground">API 연결</Text>
+                  <Text className="text-xs text-muted-foreground">
+                    서비스 이름으로 주소 찾기 · 직접 입력
+                  </Text>
+                </View>
+                <ArrowRightIcon className="size-4 text-muted-foreground" />
+              </Button>
               <View className="gap-1">
                 <View className="-mx-1 flex-row flex-wrap">
                   {quickStarts.map((option) => (
@@ -902,6 +1072,7 @@ export function WidgetComposer({
             </View>
           )}
           {!studio &&
+            !configure &&
             messages.map((turn, index) => (
               <View key={index} className="gap-2">
                 <Reveal
@@ -921,7 +1092,17 @@ export function WidgetComposer({
                   )}
               </View>
             ))}
-          {!studio && more && (
+          {!studio && !configure && creating && !proposal && !pending && latest && (
+            <Button
+              size="sm"
+              className="self-start"
+              variant="outline"
+              onPress={() => openFinder(latest.request)}
+            >
+              API 주소 찾기
+            </Button>
+          )}
+          {!studio && !configure && more && (
             <View className="flex-row flex-wrap gap-2">
               <Button size="sm" variant="outline" onPress={() => setConfigure(true)}>
                 AI 연결
@@ -1146,7 +1327,7 @@ export function WidgetComposer({
               )}
             </Reveal>
           )}
-          {external && !proposal && !studio && (
+          {external && !proposal && !studio && !configure && (
             <View className="gap-2">
               <Text className="text-sm text-muted-foreground">
                 아래에 요청을 적고 안내문을 공유하세요. ChatGPT 앱에서 로그인한 뒤 받은 JSON을
@@ -1232,11 +1413,19 @@ export function WidgetComposer({
             </Button>
           </View>
         )}
-        {!proposal && !studio && !discarding && (
+        {!proposal && !studio && !discarding && !configure && (
           <View className="gap-1 px-3 pb-2 pt-1">
-            {(settings || codex || external) && !authBusy && (
+            {(explore || ((settings || codex || external) && !authBusy)) && (
               <Text className="px-2 text-xs text-muted-foreground">
-                {setup ? "설정만 열고 AI에는 보내지 않아요." : sendHint}
+                {explore
+                  ? suggestion
+                    ? `${suggestion.provider} · 주소를 확인한 뒤 조회해요.`
+                    : apiUrl
+                      ? "주소를 확인한 뒤 조회해요. AI에 보내지 않아요."
+                      : "서비스 이름으로 API 주소를 찾아요."
+                  : setup
+                    ? "설정만 열고 AI에는 보내지 않아요."
+                    : sendHint}
               </Text>
             )}
             <View className="flex-row items-end gap-1 rounded-3xl bg-muted p-1 web:transition-shadow web:duration-150 web:motion-reduce:transition-none web:focus-within:ring-1 web:focus-within:ring-ring">
@@ -1257,17 +1446,33 @@ export function WidgetComposer({
                     ? recipe?.extraMetrics
                       ? "예: 최근 30일로 바꿔줘"
                       : "어떻게 바꿀까요?"
-                    : "예: 물과 독서 같이"
+                    : "예: 오늘 원달러 환율 알려줘"
                 }
               />
               <Button
                 size="sm"
                 className="min-w-9 rounded-full px-2"
-                disabled={busy || !!authBusy || !text || (external && !reply.trim())}
-                accessibilityLabel={setup ? "설정 열기" : external ? "응답 적용" : "보내기"}
+                disabled={busy || (!explore && !!authBusy) || !text || (external && !reply.trim())}
+                accessibilityLabel={
+                  explore
+                    ? apiUrl
+                      ? "API 연결 열기"
+                      : "API 찾기"
+                    : setup
+                      ? "설정 열기"
+                      : external
+                        ? "응답 적용"
+                        : "보내기"
+                }
                 onPress={() => void send()}
               >
-                {setup ? (
+                {explore ? (
+                  apiUrl ? (
+                    "API 연결"
+                  ) : (
+                    "API 찾기"
+                  )
+                ) : setup ? (
                   "설정 열기"
                 ) : external ? (
                   "응답 적용"

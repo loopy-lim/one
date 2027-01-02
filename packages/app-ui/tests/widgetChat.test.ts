@@ -3,6 +3,7 @@ import type { HydratedArtifact, MetricCatalogItem } from "@one/core-client/contr
 import { signalOf } from "@one/core-client/activity";
 import { designOf, themedDesign, WIDGET_THEMES } from "@one/core-client/design";
 import {
+  apiDiscoveryPrompt,
   chatPrompt,
   isSimpleMetricRequest,
   localReply,
@@ -289,6 +290,13 @@ test("an empty catalog can start an API conversation without issuing a request",
   const prompt = chatPrompt([], undefined, [], "Show campus occupancy");
   expect(prompt).toContain('"connection"');
   expect(prompt).toContain('"$api"');
+  expect(prompt).toContain('"findApi"');
+  const apiPrompt = apiDiscoveryPrompt([], "환율 알려줘");
+  expect(apiPrompt).toContain("새 API 연결을 찾으세요");
+  expect(apiPrompt).toContain('"connection"');
+  expect(parseReply('{"findApi":"spotify profile"}')).toEqual({findApi:"spotify profile"});
+  expect(() => parseReply('{"findApi":"https://other.example/key"}')).toThrow();
+  expect(() => parseReply('{"findApi":"Solar","connection":{}}')).toThrow();
   expect(prompt).toContain('"issuer"');
   expect(parseReply('{"question":"Please give me the API key"}').question).toContain(
     "대화에 쓰지 마세요",

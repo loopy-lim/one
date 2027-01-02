@@ -23,6 +23,8 @@ private const val DEVICE = "https://auth.openai.com/api/accounts/deviceauth"
 private const val TOKEN = "https://auth.openai.com/oauth/token"
 private const val CODEX = "https://chatgpt.com/backend-api/codex"
 private const val RESPONSES = "$CODEX/responses"
+private const val USAGE = "https://chatgpt.com/backend-api/wham/usage"
+private val sessionLock = Any()
 private const val MODELS = "$CODEX/models?client_version=0.172.0"
 private const val DEFAULT_MODEL = "gpt-6-luna"
 private const val CLIENT = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -30,6 +32,21 @@ private const val ALIAS = "kr.ll3.one.codex.v1"
 private class CodexFailure(val detail: String, val code: String = "codex") : Exception()
 private class Unauthorized : Exception()
 private data class Ticket(val id: String, val device: String, val code: String, val interval: Long, val expires: Long, var next: Long)
+
+internal data class CodexWindow(val seconds: Int, val used: Double, val resetAt: Long?)
+
+internal fun codexWindows(response: JSONObject): List<CodexWindow> {
+  val limits = response.optJSONObject("rate_limit") ?: return emptyList()
+  return listOf("primary_window", "secondary_window").mapNotNull { key ->
+    val window = limits.optJSONObject(key) ?: return@mapNotNull null
+    val seconds = (window.opt("limit_window_seconds") as? Number)?.toDouble()
+    if (seconds != 18000.0 && seconds != 604800.0) return@mapNotNull null
+    val used = (window.opt("used_percent") as? Number)?.toDouble() ?: return@mapNotNull null
+    if (used !in 0.0..100.0) return@mapNotNull null
+    val reset = (window.opt("reset_at") as? Number)?.toLong()?.takeIf { it in 1..253402300799L }
+    CodexWindow(seconds.toInt(), used, reset)
+  }.distinctBy { it.seconds }.sortedBy { it.seconds }
+}
 
 internal fun codexModelIds(models: JSONArray): List<String> {
   val slug = Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}")
@@ -55,7 +72,7 @@ class OneCodex(private val context: ReactApplicationContext) : ReactContextBaseJ
 
   private fun run(promise: Promise, work: () -> Any?) {
     worker.execute {
-      try { promise.resolve(work()) }
+      try { promise.resolve(synchronized(sessionLock) { work() }) }
       catch (failure: CodexFailure) { promise.reject(failure.code, failure.detail) }
       catch (_: Unauthorized) { promise.reject("codex", "Codex 인증이 만료되었습니다. 연결을 해제하고 다시 로그인하세요.") }
       catch (_: Exception) { promise.reject("codex", "Codex 연결을 확인할 수 없습니다. 네트워크와 로그인 상태를 확인하세요.") }
@@ -64,7 +81,7 @@ class OneCodex(private val context: ReactApplicationContext) : ReactContextBaseJ
 
   private fun request(url: String, data: JSONObject?, bearer: String? = null, form: FormBody? = null, waiting: Boolean = false): JSONObject? {
     val builder = Request.Builder().url(url).header("User-Agent", "One/0.1 (Android; Codex integration)")
-    if (url == MODELS) builder.get().header("Accept", "application/json")
+    if (url == MODELS || url == USAGE) builder.get().header("Accept", "application/json")
     else builder.post(form ?: checkNotNull(data).toString().toRequestBody("application/json".toMediaType()))
     if (bearer != null) {
       builder.header("Authorization", "Bearer $bearer").header("originator", "one_android")
@@ -126,7 +143,7 @@ class OneCodex(private val context: ReactApplicationContext) : ReactContextBaseJ
     val editor = prefs.edit().remove("expired").putString("session", sealed)
     if (previous == null) {
       offeredModels = emptySet()
-      editor.remove("model")
+      editor.remove("model").remove("quotaBinding")
     }
     check(editor.commit())
   }
@@ -216,6 +233,29 @@ class OneCodex(private val context: ReactApplicationContext) : ReactContextBaseJ
       request(url, body, renew(current.getString("refresh")).getString("access"))
     }
     return checkNotNull(response)
+  }
+
+  @ReactMethod fun quota(binding: String, promise: Promise) = run(promise) {
+    val current = prefs.getString("quotaBinding", null)
+    if (binding.isNotEmpty() && binding != current) {
+      throw CodexFailure("로그인이 변경됐습니다. 구독 한도를 다시 연결하세요.", "codex_binding_changed")
+    }
+    val windows = codexWindows(authorized(USAGE))
+    val id = current ?: UUID.randomUUID().toString().also {
+      check(prefs.edit().putString("quotaBinding", it).commit())
+    }
+    Arguments.createMap().apply {
+      putString("binding", id)
+      putArray("windows", Arguments.createArray().apply {
+        windows.forEach { window ->
+          pushMap(Arguments.createMap().apply {
+            putInt("seconds", window.seconds)
+            putDouble("used", window.used)
+            window.resetAt?.let { putDouble("resetAt", it.toDouble()) }
+          })
+        }
+      })
+    }
   }
 
   @ReactMethod fun models(promise: Promise) = run(promise) {

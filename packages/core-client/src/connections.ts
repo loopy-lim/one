@@ -1,5 +1,5 @@
 import type { NormalizedMetricSample, OneEngineClient, SourceSettings } from "./contract";
-import type { GithubDeps } from "./github";
+import { githubPublicFallback, type GithubDeps } from "./github";
 import { githubReading, syncGithub, type SourceSyncResult } from "./sources";
 import { syncUsage, usageReading } from "./usage";
 import { GITHUB_SCOPE, OPENROUTER } from "./security";
@@ -9,7 +9,11 @@ export interface ApiConnection {
   scope: string;
   enabled: (settings: SourceSettings) => boolean;
   collect: (settings: SourceSettings, deps: GithubDeps) => Promise<NormalizedMetricSample[]>;
-  sync: (client: OneEngineClient, settings: SourceSettings) => Promise<SourceSyncResult>;
+  sync: (
+    client: OneEngineClient,
+    settings: SourceSettings,
+    deps?: GithubDeps,
+  ) => Promise<SourceSyncResult>;
 }
 
 export const connections = new Map<string, ApiConnection>([
@@ -39,6 +43,20 @@ export const connections = new Map<string, ApiConnection>([
     },
   ],
 ]);
+
+export const publicGithubRefreshMinutes = 15;
+
+export function recentlySyncedPublicGithub(settings: SourceSettings, now = Date.now()) {
+  if (
+    settings.source !== "github" ||
+    settings.lastSyncOutcome !== "accepted" ||
+    !settings.lastSyncAt
+  )
+    return false;
+  if (settings.token && !settings.lastSyncDetail?.startsWith(githubPublicFallback)) return false;
+  const age = now - Date.parse(settings.lastSyncAt);
+  return age >= 0 && age < publicGithubRefreshMinutes * 60_000;
+}
 
 export function automaticConnection(settings: SourceSettings) {
   const connection = connections.get(settings.source);

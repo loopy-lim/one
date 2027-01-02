@@ -134,7 +134,7 @@ test("Codex approval isolates local turns and blocks further sends after expirat
     await tap("AI 연결");
     await tap("ChatGPT 설정");
     await tap("ChatGPT로 로그인");
-    await tap("OpenAI에서 승인");
+    await tap("승인 페이지 열기");
     expect(browser).toBe("https://auth.openai.com/codex/device");
     await act(async () => {
       await Bun.sleep(1050);

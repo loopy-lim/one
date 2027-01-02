@@ -6,7 +6,7 @@ import { displayDesign, primaryIndex, toolOf } from "./toolDesign";
 import { actionLabel, activityOf, activityState, executeActivity, signalOf } from "./activity";
 import { dailyGoal, homeGoalDesign } from "./dailyGoal";
 import { buildDailySample, dailyMetricByKey, localTodayIso } from "./daily";
-import { due, collectApi } from "./api";
+import { due, collectApi, type ApiBatch } from "./api";
 import { automaticConnection } from "./connections";
 
 export interface HomeWidget {
@@ -294,7 +294,13 @@ export async function refreshHomeWidget(
     const remote = ids.filter((id) =>
       selectedItem(snapshot, id)?.artifact.queries.some((q) => q.metricKey === key),
     );
-    return remote.length && (requestedId || due(record, deps.now)) ? [{ key, remote }] : [];
+    if (!remote.length) return [];
+    try {
+      if (!requestedId && !due(record, deps.now)) return [];
+    } catch (error) {
+      return [{ key, remote, error }];
+    }
+    return [{ key, remote, error: undefined }];
   });
   await publishHomeWidget(
     home,
@@ -307,9 +313,11 @@ export async function refreshHomeWidget(
     await publishHomeWidget(home, updated, remaining);
     for (const id of remaining) refreshed.add(id);
   }
+  const batch: ApiBatch = new Map();
   const results = await Promise.allSettled([
-    ...custom.map(async ({ key, remote }) => {
-      const reading = await collectApi(client, snapshot, key, deps);
+    ...custom.map(async ({ key, remote, error }) => {
+      if (error) throw error;
+      const reading = await collectApi(client, snapshot, key, deps, batch);
       const active = await home.selected();
       const latest = await client.getSnapshot({});
       const remaining = remote.filter(

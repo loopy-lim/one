@@ -1,8 +1,18 @@
 package kr.ll3.one
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.Build
+import android.os.PersistableBundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.AuthorizationResult
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
+import org.json.JSONObject
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.Promise
 import okhttp3.Dns
@@ -59,6 +69,22 @@ class OneSecurity(context: ReactApplicationContext) : ReactContextBaseJavaModule
     }
   }
 
+  @ReactMethod fun copyRegistration(value: String, promise: Promise) {
+    try {
+      val clip = ClipData.newPlainText("One", value)
+      if (Build.VERSION.SDK_INT >= 33) {
+        clip.description.extras = PersistableBundle().apply {
+          putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+      }
+      val clipboard = checkNotNull(reactApplicationContext.getSystemService(ClipboardManager::class.java))
+      clipboard.setPrimaryClip(clip)
+      promise.resolve(null)
+    } catch (_: Exception) {
+      promise.reject("clipboard", "복사하지 못했습니다.")
+    }
+  }
+
   @ReactMethod fun pkce(promise: Promise) {
     try {
       val rng = SecureRandom()
@@ -84,6 +110,48 @@ class OneSecurity(context: ReactApplicationContext) : ReactContextBaseJavaModule
   @ReactMethod fun putClientId(key: String, value: String, promise: Promise) {
     publicClients.edit().putString(key, value).apply()
     promise.resolve(null)
+  }
+
+  @ReactMethod fun googleAccess(interactive: Boolean, promise: Promise) {
+    fun fail() = promise.reject("google_auth", "Google 권한과 One의 Android 앱 등록을 확인하세요.")
+    fun complete(result: AuthorizationResult) {
+      val token = result.accessToken?.takeIf { it.isNotBlank() } ?: return fail()
+      workers.execute {
+        try {
+          val request = Request.Builder().url("https://openidconnect.googleapis.com/v1/userinfo")
+            .header("Authorization", "Bearer $token").build()
+          val subject = http.newCall(request).execute().use { response ->
+            check(response.isSuccessful)
+            val source = checkNotNull(response.body).source()
+            check(!source.request(65537L))
+            JSONObject(source.readUtf8()).getString("sub").also { check(it.isNotBlank() && it != "null") }
+          }
+          val digest = MessageDigest.getInstance("SHA-256").digest("one:google:$subject".toByteArray())
+          promise.resolve(Arguments.createMap().apply {
+            putString("binding", Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            putString("access", token)
+          })
+        } catch (_: Exception) { fail() }
+      }
+    }
+    try {
+      val client = Identity.getAuthorizationClient(reactApplicationContext)
+      val request = AuthorizationRequest.builder().setRequestedScopes(listOf(
+        Scope("openid"), Scope("https://www.googleapis.com/auth/cloud-platform")
+      )).setOptOutIncludingGrantedScopes(true).build()
+      client.authorize(request).addOnFailureListener { fail() }.addOnCanceledListener { fail() }
+        .addOnSuccessListener { result ->
+          if (!result.hasResolution()) complete(result)
+          else if (!interactive) fail()
+          else try {
+            val activity = reactApplicationContext.currentActivity as? MainActivity
+            checkNotNull(activity).requestGoogleAccess(checkNotNull(result.pendingIntent)) { data ->
+              try { complete(client.getAuthorizationResultFromIntent(checkNotNull(data))) }
+              catch (_: Exception) { fail() }
+            }
+          } catch (_: Exception) { fail() }
+        }
+    } catch (_: Exception) { fail() }
   }
 
   @ReactMethod fun getJson(url: String, headers: ReadableMap, form: String, promise: Promise) {

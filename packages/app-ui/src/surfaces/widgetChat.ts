@@ -11,6 +11,7 @@ import {
   type WidgetThemeId,
 } from "@one/core-client/design";
 import { parseCompilerArtifact, widgetPrompt } from "@one/core-client/compiler";
+import { CANVAS_ICON_NAMES } from "@one/core-client/designIcons";
 
 import {
   metricGrid,
@@ -62,7 +63,7 @@ export function recipeOf(item: HydratedArtifact) {
 export interface Turn {
   request: string;
   answer: string;
-  source?: string;
+  source?: string | symbol;
 }
 
 export function chatPrompt(
@@ -70,17 +71,20 @@ export function chatPrompt(
   item: HydratedArtifact | undefined,
   turns: Turn[],
   request: string,
+  mode: "chat" | "api" = "chat",
 ) {
   return widgetPrompt(
     sources,
     [
-      '앞선 요청에 이어 위젯 하나를 수정하세요. 명확하지 않으면 레시피 대신 {"question":"확인 질문"} 하나만 답하세요.',
+      mode === "api"
+        ? '새 API 연결을 찾으세요. 사용자가 원하는 데이터를 조회할 수 있는 공개 HTTPS API의 connection과 recipe를 반환하거나, 주소를 모르면 {"findApi":"영문 검색어"} 하나만, 정보가 부족하면 {"question":"질문"} 하나만 답하세요. 기존 기록 위젯으로 답하지 마세요. authentication은 앱이 별도로 처리하니 키를 묻지 마세요.'
+        : '앞선 요청에 이어 위젯 하나를 수정하세요. 명확하지 않으면 레시피 대신 {"question":"확인 질문"} 하나만 답하세요.',
       "명시하지 않은 설정은 유지하세요. AI 잔여율 링의 goal은 100입니다.",
       '기존 지표 목록은 제한이 아닙니다. 사용자가 직접 측정하거나 누르는 임의의 기록은 별도 연결 없이 새 지표를 만드세요. 예: {"metric":"$new","title":"연습","activity":{"name":"연습","unit":"분","actions":[{"label":"한 세트","op":"add","value":12},{"label":"직접 입력","op":"input"}]},"aggregation":"latest","days":7,"chart":"ring","goal":60}. 이름·단위·버튼명·수치는 요청에 맞춰 만드세요. actions 1~6개: add(양수 또는 음수 더하기), set(오늘 합계 지정), input(사용자 수치 입력). 최근 N시간 합계라면 activity.hours 정수 1~168, add/input만, 입력값은 개별 사건입니다. 수정 시 원본 metric과 activity.name, unit은 보존하세요. 코드 실행은 불가합니다.',
       '조건부 표시 또는 앱 내 알림에는 최상위 condition:{"op":"gte","value":10,"color":"#2563EB","notify":true}를 넣으세요. 첫 지표 집계값에 대한 gte,lte,gt,lt,eq만 지원합니다. color는 #RRGGBB 강조점, notify는 조건이 충족될 때 앱 안에서만 알림. 사용자 요청 없이 알림을 켜지 마세요. 목록과 완료 상태는 latest를 사용하세요.',
       'activity.kind는 number(기본), list(할 일 목록), text(메모), date(날짜), status(오늘 완료), timer(분 단위 타이머). list/text/date에는 {"label":"추가","op":"append"} 하나, status에는 finish와 clear, timer에는 start와 stop 액션을 넣으세요. 이 동작에는 value를 넣지 마세요. 목록의 완료·편집·삭제, 기록 취소는 앱이 제공합니다. 버튼 위치는 activity.position top/bottom. 앱 내 알림 임계값은 activity.notifyAt 양수. 시간 합계는 stat 또는 ring, sum 또는 latest. 새 기록 metric은 항상 $new입니다. 기존 기록과 공유는 사용자가 앱에서 직접 선택합니다. 지원하지 않는 외부 쓰기나 전송은 제안하지 마세요.',
       "자동 조회 요청을 수동 기록으로 바꾸거나 없는 값을 만들지 마세요. 외부 데이터는 기존 연결을 사용하거나 검증 가능한 API 연결을 제안하고, 모호하면 서비스 또는 측정 방법 하나만 물어보세요.",
-      "새 위젯에 필요한 지표가 없으면 먼저 어떤 서비스, 계정이나 공개 데이터가 필요한지 대화로 확인하세요. 정확한 주소와 응답 형식을 모르면 공개 문서 URL 또는 비밀값을 뺀 예시를 요청하세요. 엔드포인트를 추측하지 마세요. API 키, 토큰, 비밀번호를 대화로 요구하거나 응답에 포함하지 마세요. 인증은 앱이 별도 요청합니다.",
+      '필요한 외부 지표가 없고 주소나 응답 구조를 모르면 사용자에게 URL을 요구하거나 주소를 추측하지 마세요. 대신 {"findApi":"spotify profile"}처럼 공개 서비스 영문 이름과 짧은 검색어만 반환하세요. One이 공개 API 목록에서 주소를 찾습니다. 개인 식별자, URL, 계정명이나 키는 검색어에 넣지 마세요. 서비스가 모호하면 어느 서비스인지 물어보세요. 인증은 앱에서 별도로 처리합니다.',
       '새 HTTPS GET 연결이 필요하면 다음 두 필드를 함께 반환하세요. 예시: {"connection":{"name":"활성 사용자","baseUrl":"https://api.example.com/v1","path":"/stats?period=day","auth":"bearer","field":"data.active","unit":"명","intervalMinutes":120},"recipe":{"title":"활성 사용자","metric":"$api","aggregation":"latest","days":7,"chart":"stat"}}',
       "connection: baseUrl은 HTTPS 공개 API 기본 주소, path는 /로 시작하는 읽기 경로와 비밀이 아닌 쿼리만, auth는 none/bearer/x-api-key. field는 숫자의 점 경로(예: data.0.total 또는 data.*.amount). 배열 집계 reduce는 sum/avg/min/max, 선택적 scale 곱한 후 offset 더하기. headers는 버전 헤더(*-version)만 가능. intervalMinutes는 수동 0 또는 120/360/1440. 코드·키·쿠키·본문 불가. 기존 위젯 수정 시에는 connection 없이 기존 metric을 유지하세요.",
       'OAuth는 공식 문서에서 공개 클라이언트용 Authorization Code + PKCE(S256)를 지원하면 브라우저 로그인을 우선 제안하세요. auth:"oauth", oauth:{"authorizationOrigin":"https://accounts.example.org","authorizationPath":"/oauth/authorize","tokenOrigin":"https://tokens.example.org","tokenPath":"/oauth/token","scope":"metrics.read"}. authorizationOrigin 생략 시 데이터 API, tokenOrigin 생략 시 권한 요청 호스트를 씁니다. 콜백 주소·state·PKCE·client_id는 앱에서 처리합니다. 응답에 포함하지 마세요. client_secret이나 로그인 코드도 요구하지 마세요. 브라우저와 기기 인증 필드는 섞지 마세요.',
@@ -90,7 +94,9 @@ export function chatPrompt(
       '2~4개 API 조합은 첫 connection에 combine:[{"op":"divide","source":{"name":"한도","baseUrl":"https://api.example.org","path":"/limit","field":"limit","auth":"none"}}] 추가. add/subtract/multiply/divide를 순서대로 왼쪽부터 적용합니다. 각 source는 독립적인 connection이며 combine과 주기는 금지합니다. scale,offset은 각 입력에 먼저 적용합니다. 첫 name,unit이 최종 결과 이름과 단위입니다.',
       "당신이 디자이너입니다. 사용자가 일일이 지시하지 않아도 색상, 구도, 시선 흐름을 직접 결정하세요. 매번 똑같은 좌우 2분할 박스만 반복하지 말고, 지표 성격에 맞게 다양한 구도(상단 상태바+하단 풀폭 스파크라인 티커, 3분할 벤토 그리드, 좌측 대형 원형 다이얼+우측 수치, 상단 흑백 헤더 밴드 스위스 포스터, 하단 풀폭 막대 호라이즌, 좌측 포인트 바 하드웨어 베젤 등)를 창의적으로 설계하세요. stat, ring, calendar 레시피에는 layout 대신 canvas를 추가하세요. trend, scatter는 canvas 없이 반환하세요.",
       'canvas 형식: {"background":"#10202A","layers":[{"kind":"value","x":20,"y":36,"w":165,"h":72,"color":"#FFFFFF","bold":true}]}. 좌상단을 원점으로 하는 360×200 캔버스. 각 레이어를 순서대로 자유롭게 겹쳐 그립니다. x,y,w,h는 영역 안의 실수, color는 #RRGGBB. 글자 크기는 h에 맞춰 자동 조정됩니다.',
-      "kind: value(숫자), unit(단위), delta(증감률), date(기록일), line(선), bars(막대), ring(목표 또는 %), rect(도형, radius 가능), text(문구를 text 필드에). text 필드는 kind=text에만 사용하세요. x+w≤360, y+h≤200을 지키세요. 수치를 지어내지 말고 동적 요소를 사용하세요. 충분한 대비와 여백, 큰 핵심 숫자와 단위를 확보하세요. 기술적 배치 설명은 사용자에게 요구하지 마세요.",
+      "kind: value(숫자), unit(단위), delta(증감률), date(기록일), line(선), bars(막대), ring(목표 또는 %), rect(도형, radius 가능), text(문구를 text 필드에), image(아이콘을 icon 필드에). text 필드는 kind=text에만, icon 필드는 kind=image에만 사용하세요. x+w≤360, y+h≤200을 지키세요. 수치를 지어내지 말고 동적 요소를 사용하세요. 충분한 대비와 여백, 큰 핵심 숫자와 단위를 확보하세요. 기술적 배치 설명은 사용자에게 요구하지 마세요.",
+      `image 아이콘 이름: ${CANVAS_ICON_NAMES.join(", ")}.`,
+      "지표나 주제에 어울리는 아이콘을 사용자가 따로 요청하지 않아도 1~2개 골라 image 레이어로 배치하세요. w,h는 18~48 범위로 두고 숫자·단위·차트와 겹치지 않게 여백을 남기세요. image 레이어의 color는 아이콘 선 색입니다. 장식 때문에 핵심 수치의 가독성을 해치지 마세요.",
       `최근 대화: ${JSON.stringify(turns.slice(-6))}`,
       `현재 위젯: ${JSON.stringify(item ? recipeOf(item) : null)}`,
       `이번 요청: ${request}`,
@@ -98,7 +104,12 @@ export function chatPrompt(
   );
 }
 
+export function apiDiscoveryPrompt(sources: MetricCatalogItem[], request: string) {
+  return chatPrompt(sources, undefined, [], request, "api");
+}
+
 export function parseReply(reply: string): {
+  findApi?: string;
   question?: string;
   recipeJson?: string;
   proposal?: ApiProposal;
@@ -106,7 +117,12 @@ export function parseReply(reply: string): {
   if (reply.length > 65536) throw new Error("응답이 너무 깁니다. 위젯 설정 하나만 보내 주세요.");
   const recipeJson = parseCompilerArtifact(reply);
   const parsed = JSON.parse(recipeJson);
-  const { question, connection, recipe } = parsed;
+  const { question, connection, recipe, findApi } = parsed;
+  if (findApi !== undefined) {
+    if (Object.keys(parsed).length !== 1 || typeof findApi !== "string" || !/^[a-zA-Z][a-zA-Z0-9 .-]{1,79}$/.test(findApi))
+      throw new Error("API 검색어를 확인하세요.");
+    return { findApi: findApi.trim() };
+  }
   if (
     Object.keys(parsed).length === 1 &&
     recipe &&

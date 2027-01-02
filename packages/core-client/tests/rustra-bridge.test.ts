@@ -18,6 +18,7 @@ import { secureClient, OPENROUTER, isProtected, sealForPreview, unavailable } fr
 import { webVault } from "../src/webVault";
 import { probeCompiler } from "../src/compiler";
 import { syncGithub } from "../src/sources";
+import { getGithubLogin } from "../src/github";
 import { designOf, signatureDesign, themedDesign, WIDGET_THEMES } from "../src/design";
 import { saveUsage, usageSamples } from "../src/usage";
 import { homeCard, publishHomeWidget, quickLog, refreshHomeWidget, widgetBoardId, type HomeWidget, type WidgetLayout } from "../src/homeWidget";
@@ -513,6 +514,7 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     const day = "2026-12-08";
     const record = `github:commits:loopy-lim/one:${day}`;
     const sync = await syncGithub(client, switched.sourceSettings[0], {
+      now: new Date(`${day}T12:00:00`),
       dayOf: (iso) => iso.slice(0, 10),
       fetch: async (input) => {
         const url = new URL(input);
@@ -529,7 +531,8 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
       sampleDays: 30,
     });
     expect(sync.snapshot?.sourceSettings[0]).toMatchObject({
-      lastSyncDetail: "1개 저장소 · 30일 · 기록 60건",
+      lastSyncDetail: "30일 · 커밋 1건 · 병합 PR 0건",
+      lastSyncOutcome: "accepted",
     });
     const stored = await client.ingestSamples(
       {
@@ -919,6 +922,47 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     expect(cards.join()).not.toContain(input.token);
     expect(JSON.stringify(await client.getCompilerPayload({}))).not.toContain(input.token);
     await client.initStore({ dbPath });
+  });
+
+  test("GitHub login, save, sync and restart use the same token even when a PR query is rejected", async () => {
+    const store = { dbPath: join(tempDir, "github-auth.sqlite") };
+    const token = "gho_synthetic_fixture";
+    const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+    const secured = secureClient(client, webVault(async () => key), connections);
+    const requests: string[] = [];
+    let denyPulls = true;
+    const fetch = async (url: string, init?: RequestInit) => {
+      const { origin, pathname } = new URL(url);
+      expect(origin).toBe("https://api.github.com");
+      expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer ${token}`);
+      requests.push(pathname);
+      if (pathname === "/user") return Response.json({ login: "example" });
+      if (denyPulls && pathname.endsWith("/pulls")) return Response.json({ message: token }, { status: 401 });
+      return Response.json([]);
+    };
+    try {
+      await secured.initStore(store);
+      const account = await getGithubLogin(token, { fetch });
+      await secured.updateSourceSettings({ source: "github", account, realData: true, token, repos: ["demo"], autoSync: true, syncDays: 30 });
+      const saved = (await secured.getSnapshot({})).sourceSettings.find((s) => s.source === "github")!;
+      expect(isProtected(saved.token)).toBe(true);
+      const github = connections.get("github")!;
+      const result = await github.sync(secured, saved, { fetch, verifyOnUnauthorized: true });
+      expect(result.outcome).toBe("failed");
+      expect(result.detail).toContain("example/demo PR");
+      expect(result.detail).toContain("계정 인증은 정상");
+      expect(JSON.stringify(result)).not.toContain(token);
+      expect(requests).toEqual(["/user", "/repos/example/demo/commits", "/repos/example/demo/pulls", "/user"]);
+      const reopened = (await secured.initStore(store)).sourceSettings.find((s) => s.source === "github")!;
+      expect(reopened.lastSyncDetail).toBe(result.detail);
+      expect(reopened.lastSyncOutcome).toBe("failed");
+      denyPulls = false;
+      const retried = await github.sync(secured, reopened, { fetch, verifyOnUnauthorized: true });
+      expect(retried.outcome).toBe("accepted");
+      expect(requests.slice(4)).toEqual(["/repos/example/demo/commits", "/repos/example/demo/pulls"]);
+    } finally {
+      await client.initStore({ dbPath });
+    }
   });
 
   test("scoped credentials migrate without deleting readings and can be reused after restart", async () => {

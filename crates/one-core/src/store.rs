@@ -120,7 +120,8 @@ CREATE TABLE IF NOT EXISTS source_settings (
     auto_sync INTEGER NOT NULL DEFAULT 1,
     updated_at TEXT NOT NULL,
     last_sync_at TEXT,
-    last_sync_detail TEXT
+    last_sync_detail TEXT,
+    last_sync_outcome TEXT
 );
 CREATE TABLE IF NOT EXISTS ui_settings (
     key TEXT PRIMARY KEY,
@@ -186,6 +187,17 @@ impl Store {
         conn.execute_batch("DROP INDEX IF EXISTS metric_samples_source_record_id;")
             .map_err(sql)?;
         conn.execute_batch(SCHEMA).map_err(sql)?;
+        let has_outcome: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM pragma_table_info('source_settings') WHERE name = 'last_sync_outcome')",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(sql)?;
+        if !has_outcome {
+            conn.execute_batch("ALTER TABLE source_settings ADD COLUMN last_sync_outcome TEXT;")
+                .map_err(sql)?;
+        }
         let store = Self {
             conn,
             path: path.to_string(),
@@ -855,7 +867,7 @@ impl Store {
         self.conn
             .query_row(
                 "SELECT source, real_data, account, token, repos, sync_days, auto_sync,
-                        updated_at, last_sync_at, last_sync_detail
+                        updated_at, last_sync_at, last_sync_detail, last_sync_outcome
                  FROM source_settings WHERE source = ?1",
                 params![source],
                 source_settings_from_row,
@@ -869,8 +881,8 @@ impl Store {
             .execute(
                 "INSERT OR REPLACE INTO source_settings (
                     source, real_data, account, token, repos, sync_days, auto_sync,
-                    updated_at, last_sync_at, last_sync_detail
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    updated_at, last_sync_at, last_sync_detail, last_sync_outcome
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
                     settings.source,
                     settings.real_data,
@@ -882,6 +894,7 @@ impl Store {
                     settings.updated_at,
                     settings.last_sync_at,
                     settings.last_sync_detail,
+                    settings.last_sync_outcome,
                 ],
             )
             .map_err(sql)?;
@@ -1104,6 +1117,7 @@ fn source_settings_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SourceS
         updated_at: row.get(7)?,
         last_sync_at: row.get(8)?,
         last_sync_detail: row.get(9)?,
+        last_sync_outcome: row.get(10)?,
     })
 }
 

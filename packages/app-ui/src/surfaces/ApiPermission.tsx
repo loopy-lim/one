@@ -6,7 +6,7 @@ import {
   authorizeDevice,
   authorizeBrowser,
   oauthTargets,
-  parsePlan,
+  storedPlan,
   executePlan,
   planSources,
   packInputs,
@@ -28,6 +28,7 @@ import type {
   HydratedArtifact,
 } from "@one/core-client/contract";
 import type { Engine } from "../useEngine";
+import { RegistrationCode } from "../primitives/RegistrationCode";
 import { CredentialField, securityEntries } from "./Security";
 
 const periods = new Map([
@@ -36,7 +37,7 @@ const periods = new Map([
   [360, "6시간"],
   [1440, "하루"],
 ]);
-const reductions = { single: "", sum: "합계", avg: "평균", min: "최솟값", max: "최댓값" };
+export const reductions = { single: "", sum: "합계", avg: "평균", min: "최솟값", max: "최댓값" };
 export type ApiDraft = Omit<ApiWidgetInput, "apply">;
 
 type OpenVerification = (url: string) => Promise<unknown>;
@@ -187,24 +188,11 @@ function OAuthGrant({
                 브라우저에서 다음 주소를 열고 코드를 입력하세요.
               </Text>
               <Text className="text-xs text-foreground">{challenge.url}</Text>
-              <Text
-                accessibilityLabel={challenge.code.split("").join(" ")}
-                className="text-xl font-bold text-foreground"
-              >
-                {challenge.code}
-              </Text>
-              {openVerification && (
-                <Button
-                  size="sm"
-                  onPress={() =>
-                    openVerification(challenge.url).catch(() =>
-                      setError("브라우저에서 표시된 주소를 직접 열어 주세요."),
-                    )
-                  }
-                >
-                  인증 페이지 열기
-                </Button>
-              )}
+              <RegistrationCode
+                key={challenge.code}
+                code={challenge.code}
+                open={openVerification && (() => openVerification(challenge.url))}
+              />
             </>
           )}
           <Button size="sm" variant="outline" onPress={() => controller.current?.abort()}>
@@ -222,11 +210,14 @@ function OAuthGrant({
           {manual && (
             <>
               {targets.browser && (
-                <Text className="text-xs font-semibold text-foreground">
-                  {browser
-                    ? `서비스에 등록할 리디렉션 주소\n${browser.redirectUri}`
-                    : "이 환경에서는 브라우저 로그인을 사용할 수 없습니다."}
-                </Text>
+                <>
+                  <Text className="text-xs font-semibold text-foreground">
+                    {browser
+                      ? "서비스에 등록할 리디렉션 주소"
+                      : "이 환경에서는 브라우저 로그인을 사용할 수 없습니다."}
+                  </Text>
+                  {browser && <RegistrationCode address={browser.redirectUri} />}
+                </>
               )}
               <Text className="text-xs text-muted-foreground">
                 서비스에 등록한 공개 클라이언트 ID만 입력하세요. 비밀 키는 필요하지 않습니다.
@@ -335,6 +326,36 @@ function SourceDetails({ source, index }: { source: ApiPlan; index: number }) {
   );
 }
 
+export function RefreshInterval({
+  minutes,
+  setMinutes,
+  busy,
+}: {
+  minutes: number;
+  setMinutes: (value: number) => void;
+  busy: boolean;
+}) {
+  return (
+    <View className="gap-2">
+      <Text className="text-sm font-medium text-foreground">보드에 추가한 뒤 갱신 간격</Text>
+      <View className="flex-row flex-wrap gap-1.5">
+        {[...periods].map(([n, label]) => (
+          <Button
+            size="sm"
+            key={n}
+            disabled={busy}
+            aria-pressed={minutes === n}
+            variant={minutes === n ? "default" : "outline"}
+            onPress={() => setMinutes(n)}
+          >
+            {label}
+          </Button>
+        ))}
+      </View>
+    </View>
+  );
+}
+
 export function ApiPermission({
   engine,
   snapshot,
@@ -427,7 +448,7 @@ export function ApiPermission({
     <Card className="py-4">
       <CardContent className="gap-3">
         <View className="flex-row flex-wrap items-center gap-2">
-          <Badge>{external ? "외부 AI 제안" : "AI 제안"}</Badge>
+          <Badge>{proposal.publisher ?? (external ? "외부 AI 제안" : "AI 제안")}</Badge>
           <Text className="text-xs text-muted-foreground">HTTPS GET · API {sources.length}개</Text>
         </View>
         <Text accessibilityRole="heading" className="text-lg font-semibold text-foreground">
@@ -494,20 +515,7 @@ export function ApiPermission({
         <Text className="text-sm font-medium text-foreground">
           결과 · {formula(plan) ?? "A"} {plan.unit}
         </Text>
-        <Text className="text-sm font-medium text-foreground">보드에 추가한 뒤 갱신 간격</Text>
-        <View className="flex-row flex-wrap gap-1.5">
-          {[...periods].map(([n, label]) => (
-            <Button
-              size="sm"
-              key={n}
-              disabled={busy}
-              variant={minutes === n ? "default" : "outline"}
-              onPress={() => setMinutes(n)}
-            >
-              {label}
-            </Button>
-          ))}
-        </View>
+        <RefreshInterval minutes={minutes} setMinutes={setMinutes} busy={busy} />
         <Text className="text-xs text-muted-foreground">
           미리보기와 갱신마다 최대 {bound}회 데이터를 조회합니다. 보드 추가 시 연결과 인증을 기기에
           저장합니다.
@@ -543,18 +551,44 @@ export function ApiConnections({ engine }: { engine: Engine }) {
   return (
     <>
       {Object.entries(snapshot.apiConnections).map(([metricKey, record]) => {
-        const plan = parsePlan(JSON.parse(record.planJson));
+        let plan: ReturnType<typeof storedPlan> | undefined;
+        try {
+          plan = storedPlan(record);
+        } catch {
+          plan = undefined;
+        }
         return (
           <Card key={metricKey} className="py-4">
             <CardContent className="gap-2">
               <Text className="font-semibold text-foreground">
-                {plan.name} · {periods.get(plan.intervalMinutes)}
+                {plan
+                  ? `${plan.name} · ${periods.get(plan.intervalMinutes)}`
+                  : (snapshot.sources.find((source) => source.key === metricKey)?.displayName ??
+                    "API 연결")}
               </Text>
-              {planSources(plan).map((source, index) => (
-                <SourceDetails key={index} source={source} index={index} />
-              ))}
+              {!plan ? (
+                <Text className="text-sm text-destructive">
+                  연결 정보를 읽지 못했어요. 이 연결을 해제하고 다시 추가해 주세요.
+                </Text>
+              ) : plan.auth === "codex" || plan.auth === "google" || plan.auth === "relay" ? (
+                <Text className="text-sm text-foreground">
+                  {plan.auth === "google"
+                    ? "Google · POST"
+                    : plan.auth === "relay"
+                      ? "One 공유 키 · GET"
+                      : "ChatGPT 로그인"}{" "}
+                  · {plan.baseUrl}
+                  {plan.path}
+                </Text>
+              ) : (
+                planSources(plan).map((source, index) => (
+                  <SourceDetails key={index} source={source} index={index} />
+                ))
+              )}
               <Text className="text-xs text-muted-foreground">
-                {formula(plan) ?? "A"} {plan.unit} · {new Date(record.lastSync).toLocaleString()}
+                {plan &&
+                  `${plan.auth === "codex" || plan.auth === "google" || plan.auth === "relay" ? "잔여율" : (formula(plan) ?? "A")} ${plan.unit} · `}
+                {new Date(record.lastSync).toLocaleString()}
               </Text>
               <View className="flex-row flex-wrap gap-2">
                 {confirm === metricKey ? (
@@ -583,18 +617,20 @@ export function ApiConnections({ engine }: { engine: Engine }) {
                   </>
                 ) : (
                   <>
-                    <Button
-                      size="sm"
-                      disabled={engine.busy}
-                      onPress={() =>
-                        engine.mutate(
-                          () => refreshApi(engine.client, snapshot, metricKey),
-                          "기록을 갱신했습니다.",
-                        )
-                      }
-                    >
-                      지금 갱신
-                    </Button>
+                    {plan && (
+                      <Button
+                        size="sm"
+                        disabled={engine.busy}
+                        onPress={() =>
+                          engine.mutate(
+                            () => refreshApi(engine.client, snapshot, metricKey),
+                            "기록을 갱신했습니다.",
+                          )
+                        }
+                      >
+                        지금 갱신
+                      </Button>
+                    )}
                     <Button size="sm" variant="outline" onPress={() => setConfirm(metricKey)}>
                       연결 해제
                     </Button>

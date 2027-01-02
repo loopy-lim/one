@@ -31,6 +31,7 @@ import { compileExample } from "./compileExample";
 import { CompilerSettingsCard } from "./CompilerSettings";
 import { DailySourcePanel } from "./DailyQuickLog";
 import { SourceRow } from "./SourceConnect";
+import { githubStatus } from "../sourceText";
 import { ApiConnections } from "./ApiPermission";
 import { Security, securityEntries } from "./Security";
 import { UsageSource } from "./UsageSource";
@@ -39,12 +40,14 @@ import { Button, Input } from "../primitives/Controls";
 import { Reveal } from "../primitives/Reveal";
 import { matchesSetting } from "./setup";
 import { CodexConnection, useCodex } from "./CodexConnection";
+import { SubscriptionQuota } from "./SubscriptionQuota";
 
 const settingsIcons: Record<string, IconName> = {
   codex: "chat",
   ai: "lab",
   daily: "habit",
   usage: "usage",
+  subscriptions: "usage",
   github: "github",
   healthkit: "health",
   health_connect: "health",
@@ -143,6 +146,7 @@ export function GrowthLab({
   compiler,
   sourceSync,
   healthConnect,
+  healthKit,
   githubClientId,
   openVerification,
 }: {
@@ -155,6 +159,7 @@ export function GrowthLab({
   compiler: CompilerController;
   sourceSync: SourceSyncController;
   healthConnect?: HealthConnectConnector;
+  healthKit?: HealthConnectConnector;
   githubClientId?: string;
   openVerification?: (url: string) => Promise<unknown>;
 }) {
@@ -170,6 +175,7 @@ export function GrowthLab({
   const [result, setResult] = useState<string>();
   const payload = loaded?.at === snapshot ? loaded.payload : undefined;
   const github = snapshot.sources.some((m) => m.source === "github" && m.connected);
+  const view = page === "health_connect" && !healthConnect && healthKit ? "healthkit" : page;
 
   function submit(allowed: boolean) {
     const artifactJson = JSON.stringify(compileExample(allowed, new Date()));
@@ -186,7 +192,7 @@ export function GrowthLab({
 
   const sources = [
     ["daily", "일상 기록", "물 마시기 · 독서 · 집중 · 커피 · 습관"],
-    ["usage", "API 사용량", "일일 비용과 AI 잔여 한도"],
+    ["usage", "API 사용량", "OpenRouter 키 한도와 일일 비용"],
     ...sourceDefs,
   ] as const;
   const credentials = securityEntries(snapshot, compiler.state?.settings);
@@ -241,18 +247,28 @@ export function GrowthLab({
       title: "데이터 연결",
       collapsible: true,
       rows: [
+        {
+          id: "subscriptions",
+          name: "AI 구독 한도",
+          hint: "Codex · Gemini Code Assist · Claude Code",
+          state: "",
+          active: undefined,
+        },
         ...sources
-          .filter(
-            ([id]) =>
-              id !== "healthkit" ||
-              !healthConnect ||
-              snapshot.sources.some((s) => s.source === id && s.connected),
-          )
+          .filter(([id]) => {
+            const linked = snapshot.sources.some((s) => s.source === id && s.connected);
+            if (id === "health_connect") return Boolean(healthConnect) || linked;
+            if (id === "healthkit") return Boolean(healthKit) || linked;
+            return true;
+          })
           .map(([id, name, hint]) => {
             const setting = snapshot.sourceSettings.find((s) => s.source === id);
             const linked = snapshot.sources.some((s) => s.source === id && s.connected);
+            const status = githubStatus(setting);
+            const connector =
+              id === "healthkit" ? healthKit : id === "health_connect" ? healthConnect : undefined;
             const state = !linked
-              ? id === "healthkit" || (id === "health_connect" && !healthConnect)
+              ? (id === "health_connect" || id === "healthkit") && !connector
                 ? "샘플만 가능"
                 : id === "github" && githubClientId
                   ? "로그인"
@@ -275,8 +291,8 @@ export function GrowthLab({
                     ? "로그인 또는 사용자명으로 연결"
                     : "사용자명으로 공개 저장소 연결"
                   : hint,
-              state,
-              active: linked,
+              state: status?.label ?? state,
+              active: linked && !status?.failed,
             };
           }),
       ],
@@ -418,30 +434,38 @@ export function GrowthLab({
 
   return (
     <View className="w-full max-w-2xl self-center gap-4">
-      {page === "security" && (
+      {view === "security" && (
         <>
           <Security engine={engine} entries={credentials} open={open} />
           <ApiConnections engine={engine} />
         </>
       )}
-      {page === "codex" &&
+      {view === "subscriptions" && <SubscriptionQuota engine={engine} go={go} request={request} />}
+      {view === "codex" &&
         (login ? (
-          <CodexConnection busy={busy} />
+          <>
+            <CodexConnection busy={busy} />
+            {client.codexQuota && (
+              <Button variant="outline" onPress={() => open("subscriptions")}>
+                AI 구독 한도
+              </Button>
+            )}
+          </>
         ) : (
           <Text className="text-sm text-muted-foreground">
             ChatGPT 로그인은 Android에서 지원합니다.
           </Text>
         ))}
-      {page === "ai" && <CompilerSettingsCard compiler={compiler} snapshot={snapshot} />}
-      {sources.some(([key]) => key === page) && (
+      {view === "ai" && <CompilerSettingsCard compiler={compiler} snapshot={snapshot} />}
+      {sources.some(([key]) => key === view) && (
         <Card className="border-border bg-card py-5">
           <CardContent className="gap-4">
-            {page === "daily" && <DailySourcePanel snapshot={snapshot} engine={engine} />}
-            {page === "usage" && (
+            {view === "daily" && <DailySourcePanel snapshot={snapshot} engine={engine} />}
+            {view === "usage" && (
               <UsageSource engine={engine} sync={sourceSync} ai={compiler.state?.settings} />
             )}
             {sourceDefs.map(([key, title], index) => {
-              if (key !== page) return null;
+              if (key !== view) return null;
               const metrics = snapshot.sources.filter((metric) => metric.source === key);
               const connected = metrics.some((metric) => metric.connected);
               return (
@@ -452,6 +476,7 @@ export function GrowthLab({
                     channel={sourceDefs[index][2]}
                     snapshot={snapshot}
                     healthConnect={healthConnect}
+                    healthKit={healthKit}
                     githubClientId={githubClientId}
                     openVerification={openVerification}
                     actions={{
@@ -486,9 +511,9 @@ export function GrowthLab({
                           return client.disconnectSource({ source: key });
                         }, `${title} 실제 연결을 해제했습니다.`),
                       saveGithub: async (input) => {
-                        const next = await mutate(
+                        const next = await engine.run(
                           () => client.updateSourceSettings(input),
-                          `${title} 실제 연결 설정을 저장했습니다.`,
+                          engine.setSnapshot,
                         );
                         return next?.sourceSettings.find((item) => item.source === key);
                       },
@@ -507,19 +532,24 @@ export function GrowthLab({
       )}
       {request !== "grid" &&
         request !== "selection" &&
-        (page === "github" || page === "usage" || page === "health_connect" || page === "daily") &&
-        failedSource !== page &&
-        sourceSync.syncing !== page &&
-        snapshot.sources.some((m) => m.source === page && m.connected) && (
+        (view === "github" ||
+          view === "usage" ||
+          view === "health_connect" ||
+          view === "healthkit" ||
+          view === "daily") &&
+        failedSource !== view &&
+        !githubStatus(snapshot.sourceSettings.find((s) => s.source === view))?.failed &&
+        sourceSync.syncing !== view &&
+        snapshot.sources.some((m) => m.source === view && m.connected) && (
           <ConnectedWidget
-            source={page}
+            source={view}
             request={request}
             snapshot={snapshot}
             engine={engine}
             go={go}
           />
         )}
-      {page === "advanced" && (
+      {view === "advanced" && (
         <>
           <Card className="border-border bg-card py-5">
             <CardHeader>
@@ -651,7 +681,7 @@ export function GrowthLab({
           </View>
         </>
       )}
-      {page === "rules" && (
+      {view === "rules" && (
         <Card className="border-border bg-card py-5">
           <CardHeader>
             <CardTitle className="text-base">{`목표와 예외 · ${snapshot.policies.length}`}</CardTitle>
@@ -688,7 +718,7 @@ export function GrowthLab({
           </CardContent>
         </Card>
       )}
-      {page === "appearance" && <AppearanceCard engine={engine} signalMode={snapshot.signalMode} />}
+      {view === "appearance" && <AppearanceCard engine={engine} signalMode={snapshot.signalMode} />}
     </View>
   );
 }

@@ -17,6 +17,7 @@ import { browserOAuth } from "./browserOAuth";
 import { OneApp } from "@one/app-ui";
 import { createReactNativeOneClient } from "@one/core-client/react-native";
 import { healthConnectConnector } from "./health/healthConnect";
+import { healthKitConnector } from "./health/healthKit";
 import { homeWidget } from "./homeWidget";
 import { ScreenFrame, useReducedMotion } from "./ScreenFrame";
 import { githubClientId } from "./appConfig";
@@ -29,9 +30,12 @@ function subscribeBack(handler: () => boolean) {
 function MobileShell() {
   const client = useMemo(
     () =>
-      Object.assign(createReactNativeOneClient(NativeModules.OneSecurity, Platform.OS), {
-        browserOAuth,
-      }),
+      Object.assign(
+        createReactNativeOneClient(NativeModules.OneSecurity, Platform.OS, NativeModules.OneCodex),
+        {
+          browserOAuth,
+        },
+      ),
     [],
   );
   const [keyboardOpen, setKeyboardOpen] = useState(() => Keyboard.isVisible());
@@ -71,10 +75,12 @@ function MobileShell() {
           reducedMotion={reducedMotion}
           homeWidget={homeWidget}
           openVerification={(url) => Linking.openURL(url)}
+          copyRegistration={(value) => NativeModules.OneSecurity.copyRegistration(value)}
           sharePrompt={(message) => Share.share({ message })}
           defaultColorScheme={initialScheme}
           onColorSchemeChange={setScheme}
-          healthConnect={healthConnectConnector}
+          healthConnect={Platform.OS === "android" ? healthConnectConnector : undefined}
+          healthKit={Platform.OS === "ios" ? healthKitConnector : undefined}
           githubClientId={githubClientId}
         />
       </KeyboardAvoidingView>

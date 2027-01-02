@@ -22,5 +22,13 @@ export default function App() {
   const reducedMotion = useSyncExternalStore(subscribeMotion, () => motion.matches);
   const client = useMemo(() => Object.assign(createDesktopOneClient("/api/one"),{browserOAuth}), []);
 
-  return <OneApp client={client} platformKind="desktop" subscribeBack={subscribeBack} reducedMotion={reducedMotion} />;
+  return (
+    <OneApp
+      client={client}
+      platformKind="desktop"
+      subscribeBack={subscribeBack}
+      reducedMotion={reducedMotion}
+      copyRegistration={(value) => navigator.clipboard.writeText(value)}
+    />
+  );
 }

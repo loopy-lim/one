@@ -51,10 +51,6 @@ interface ChatCompletionResponse {
   error?: { message?: string } | null;
 }
 
-interface ModelsResponse {
-  data?: Array<{ id: string }>;
-}
-
 function compilerRoot(baseUrl: string): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, "");
   const match = /^(https?:\/\/[^/?#]+)([^?#]*)/i.exec(trimmed);
@@ -268,22 +264,27 @@ export async function requestChatCompletion(
   }
 }
 
-export async function probeCompiler(
-  settings: CompilerSettings,
+export async function compilerModels(
+  settings: Pick<CompilerSettings, "baseUrl" | "apiKey" | "mode">,
   deps: CompilerDeps = {},
-): Promise<string> {
+): Promise<string[]> {
   const fetchImpl = deps.fetch ?? globalThis.fetch;
   const headers: Record<string, string> = {};
   if (settings.mode === "managed") headers["x-one-client"] = "one-beta";
   if (settings.apiKey) headers.authorization = await bearer(apiScope(settings.baseUrl), settings.apiKey);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? 15_000);
+  const cancel = () => controller.abort();
+  if (deps.signal?.aborted) cancel();
+  else deps.signal?.addEventListener("abort", cancel);
   try {
     let response: Response;
     try {
       response = await fetchImpl(compilerModelsEndpoint(settings.baseUrl), {
         method: "GET",
         redirect: "error",
+        credentials: "omit",
+        cache: "no-store",
         headers,
         signal: controller.signal,
       });
@@ -295,16 +296,27 @@ export async function probeCompiler(
     }
     if (!response.ok)
       throw new Error(`HTTP ${response.status}`);
-    let count: number | undefined;
-    try {
-      count = ((await response.json()) as ModelsResponse).data?.length;
-    } catch {
-      count = undefined;
+    const body: unknown = await response.json().catch(() => null);
+    if (!isRecord(body) || !Array.isArray(body.data)) return [];
+    const ids = new Set<string>();
+    for (const row of body.data) {
+      if (!isRecord(row) || typeof row.id !== "string") continue;
+      const { id } = row;
+      if (
+        id && id.length <= 256 && id === id.trim() &&
+        !/[\u0000-\u001f\u007f-\u009f\u2028-\u202e\u2066-\u2069]/.test(id)
+      ) ids.add(id);
     }
-    return count == null ? "서버가 응답했습니다" : `서버가 응답했습니다 · 모델 ${count}개`;
+    return [...ids];
   } finally {
     clearTimeout(timer);
+    deps.signal?.removeEventListener("abort", cancel);
   }
+}
+
+export async function probeCompiler(settings: CompilerSettings, deps: CompilerDeps = {}) {
+  const models = await compilerModels(settings, deps);
+  return models.length ? `서버가 응답했습니다 · 모델 ${models.length}개` : "서버가 응답했습니다";
 }
 
 export function growthEventKey(snapshot: AppSnapshot): string {

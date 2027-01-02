@@ -37,6 +37,44 @@ struct Design: Decodable, View {
     let size, radius, fraction: CGFloat?
     let bold: Bool?
     let points: [CGFloat]?
+    let icon: String?
+  }
+
+  static func iconGlyph(_ name: String) -> String {
+    switch name {
+    case "water": return "💧"
+    case "moon": return "🌙"
+    case "steps": return "👟"
+    case "reading": return "📖"
+    case "focus": return "🎯"
+    case "coffee": return "☕"
+    case "habit": return "✅"
+    case "github": return "🐙"
+    case "usage": return "💳"
+    case "health": return "❤️"
+    case "flame": return "🔥"
+    case "dumbbell": return "🏋️"
+    case "money": return "🪙"
+    case "star": return "⭐"
+    case "sun": return "☀️"
+    case "leaf": return "🌿"
+    case "bolt": return "⚡"
+    case "calendar": return "📅"
+    case "bell": return "🔔"
+    case "gift": return "🎁"
+    case "music": return "🎵"
+    case "laptop": return "💻"
+    case "note": return "📝"
+    case "check": return "✔️"
+    case "chart": return "📊"
+    case "heart": return "💗"
+    case "trophy": return "🏆"
+    case "sparkles": return "✨"
+    case "clock": return "🕒"
+    case "code": return "⌨️"
+    case "apple": return "🍎"
+    default: return "•"
+    }
   }
 
   private func ink(_ hex: String) -> Color {
@@ -57,6 +95,9 @@ struct Design: Decodable, View {
         ctx.clip(to: Path(rect))
         switch l.kind {
         case "rect": ctx.fill(Path(roundedRect: rect, cornerRadius: l.radius ?? 0), with: .color(color))
+        case "image":
+          let glyph = Design.iconGlyph(l.icon ?? "")
+          ctx.draw(Text(glyph).font(.system(size: min(l.w, l.h) * 0.92)), at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
         case "ring":
           let radius = min(l.w, l.h) * 0.45
           for (value, alpha) in [(1.0, 0.2), (Double(l.fraction ?? 0), 1.0)] {

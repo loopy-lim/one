@@ -2,6 +2,8 @@ import type { ApiConnectionRecord, AppSnapshot, OneEngineClient } from "./contra
 import { bearer, isProtected, nativeJson, sealForPreview } from "./security";
 import { browserCode, type BrowserOAuth } from "./browserOAuth";
 import type { GithubDeps } from "./github";
+import { queryQuota, savedQuotaPlan, type QuotaQuery, type QuotaOption } from "./quota";
+export { codexPlan, freshCapture, type QuotaOption, type QuotaQuery } from "./quota";
 
 export interface ApiPlan {
   name: string;
@@ -30,6 +32,7 @@ export interface ApiPlan {
   headers: Record<string, string>;
 }
 export interface ApiProposal {
+  publisher?: string;
   plan: ApiPlan;
   recipeJson: string;
 }
@@ -593,6 +596,17 @@ export function packInputs(plan: ApiPlan, keys: string[]) {
   return bundled(plan) ? JSON.stringify(keys) : (keys[0] ?? "");
 }
 
+export async function apiHeaders(plan: ApiPlan, key: string) {
+  const headers: Record<string, string> = { accept: "application/json", ...plan.headers };
+  if (plan.auth === "bearer" || plan.auth === "x-api-key") {
+    if (!isProtected(key)) throw invalid();
+    const authorization = await bearer(plan.baseUrl, key);
+    if (plan.auth === "bearer") headers.authorization = authorization;
+    else headers["x-api-key"] = authorization.slice(7);
+  }
+  return headers;
+}
+
 async function readPages(plan: ApiPlan, headers: Record<string, string>, deps: GithubDeps) {
   const page = plan.pagination;
   let cursor = page?.start?.toString();
@@ -652,7 +666,7 @@ export async function executePlan(
     throw new Error("API별 인증을 확인하세요.");
   let value = 0;
   for (const [index, source] of sources.entries()) {
-    const headers: Record<string, string> = { accept: "application/json", ...source.headers };
+    const headers = await apiHeaders(source, keys[index]);
     if (source.auth === "oauth") {
       const grant = await usableGrant(source, keys[index], deps);
       headers.authorization = "Bearer " + grant.access;
@@ -660,10 +674,6 @@ export async function executePlan(
         keys[index] = grant.sealed;
         await onRotation?.([...keys]);
       }
-    } else if (source.auth !== "none") {
-      const authorization = await bearer(source.baseUrl, keys[index]);
-      if (source.auth === "bearer") headers.authorization = authorization;
-      else headers["x-api-key"] = authorization.slice(7);
     }
     const amount = await readPages(source, headers, deps);
     const op = plan.combine?.[index - 1]?.op;
@@ -687,8 +697,21 @@ export async function queryApi(input: unknown, credential: string, deps: GithubD
   return (await executePlan(input, credential, deps)).value;
 }
 
+export type ApiBatch = Map<string, Promise<QuotaOption[]>>;
+
+export function previewQuota(client: OneEngineClient, query: QuotaQuery, deps: GithubDeps = {}) {
+  return queryQuota(client, query, undefined, deps, readJson, publicOrigin);
+}
+
+export function storedPlan(record: ApiConnectionRecord) {
+  const raw: unknown = JSON.parse(record.planJson);
+  if (plain(raw) && (raw.auth === "google" || raw.auth === "relay" || raw.auth === "codex"))
+    return savedQuotaPlan(raw, record, publicOrigin);
+  return parsePlan(raw);
+}
+
 export function due(record: ApiConnectionRecord, now = new Date()) {
-  const plan = parsePlan(JSON.parse(record.planJson));
+  const plan = storedPlan(record);
   return (
     plan.intervalMinutes > 0 &&
     now.getTime() - Date.parse(record.lastSync) >= plan.intervalMinutes * 60000
@@ -700,10 +723,26 @@ export async function collectApi(
   snapshot: AppSnapshot,
   metricKey: string,
   deps: GithubDeps = {},
+  batch?: ApiBatch,
 ) {
   const record = snapshot.apiConnections[metricKey];
   if (!record) throw new Error("연결이 해제됐습니다.");
-  const plan = parsePlan(JSON.parse(record.planJson));
+  const plan = storedPlan(record);
+  if (plan.auth === "google" || plan.auth === "relay" || plan.auth === "codex") {
+    const key = JSON.stringify([
+      plan.auth,
+      plan.baseUrl,
+      plan.auth === "relay" ? record.sealedInputs : plan.binding,
+    ]);
+    const request =
+      batch?.get(key) ??
+      queryQuota(client, plan, record.sealedInputs, deps, readJson, publicOrigin);
+    batch?.set(key, request);
+    const row = (await request).find((entry) => entry.field === plan.field);
+    if (deps.signal?.aborted) throw new Error("동기화가 취소됐습니다.");
+    if (!row) throw new Error("이전에 선택한 한도 항목이 없습니다.");
+    return { metricKey, lastSync: record.lastSync, value: row.value, disconnect: false };
+  }
   if (record.credentialScope !== (bundled(plan) || plan.auth === "none" ? "" : plan.baseUrl))
     throw invalid();
   let previousInputs = record.sealedInputs ?? "";
@@ -744,6 +783,7 @@ export async function refreshApi(
   snapshot: AppSnapshot,
   metricKey: string,
   deps: GithubDeps = {},
+  batch?: ApiBatch,
 ) {
-  return client.apiReading(await collectApi(client, snapshot, metricKey, deps));
+  return client.apiReading(await collectApi(client, snapshot, metricKey, deps, batch));
 }

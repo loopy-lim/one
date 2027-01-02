@@ -21,6 +21,15 @@ final class OneSecurity: NSObject, ASWebAuthenticationPresentationContextProvidi
     anchor ?? ASPresentationAnchor()
   }
 
+  @objc func copyRegistration(_ value: String, resolver: @escaping RCTPromiseResolveBlock, rejecter: RCTPromiseRejectBlock) {
+    DispatchQueue.main.async {
+      UIPasteboard.general.setItems([["public.utf8-plain-text": value]], options: [
+        .localOnly: true, .expirationDate: Date().addingTimeInterval(300)
+      ])
+      resolver(nil)
+    }
+  }
+
   @objc func pkce(_ resolve: RCTPromiseResolveBlock, rejecter: RCTPromiseRejectBlock) {
     func encode(_ data: Data) -> String {
       data.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")

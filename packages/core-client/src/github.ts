@@ -5,6 +5,11 @@ import { bearer, GITHUB_SCOPE } from "./security";
 export const GITHUB_API = GITHUB_SCOPE;
 export const GITHUB_COMMITS = "github.commits.daily";
 export const GITHUB_PRS = "github.prs.merged";
+export const githubSyncUnauthorized = "GitHub이 저장된 인증으로 계정 확인도 거부했습니다(401). 다시 로그인하거나 토큰을 교체해 주세요.";
+export const githubReadDenied = "GitHub 조회 실패(401)";
+export const githubPublicFallback = "공개 저장소만 동기화했어요.";
+export const githubRateLimit = "GitHub API 요청 한도에 도달했어요.";
+export const githubCodeHint = "승인 코드는 GitHub 승인 페이지에 입력하세요. 이 칸에는 개인 액세스 토큰만 넣어 주세요.";
 export const DEFAULT_REPO_LIMIT = 6;
 export const MAX_COMMIT_PAGES = 5;
 export const MAX_PR_PAGES = 3;
@@ -18,6 +23,7 @@ export interface GithubDeps {
   signal?: AbortSignal;
   now?: Date;
   dayOf?: (iso: string) => string;
+  verifyOnUnauthorized?: boolean;
 }
 
 export interface GithubRepo {
@@ -88,6 +94,14 @@ export function parseRepoList(text: string): string[] {
   return repos;
 }
 
+function githubTokenValue(value: string) {
+  return value.trim().replace(/^(?:authorization:[ \t]*)?(?:token|bearer)[ \t]+/i, "");
+}
+
+export function isGithubUserCode(value: string) {
+  return /^[a-z0-9]{4}-[a-z0-9]{4}$/i.test(githubTokenValue(value));
+}
+
 function dayResolver(deps: GithubDeps): (iso: string) => string {
   const resolve = deps.dayOf ?? ((iso) => localDay(new Date(iso)));
   return (iso) => (iso && !Number.isNaN(new Date(iso).getTime()) ? resolve(iso) : "");
@@ -108,7 +122,14 @@ async function githubJson<T>(
   };
   const url = new URL(path, GITHUB_API);
   if (url.origin !== GITHUB_API) throw new GithubApiError("잘못된 GitHub API 주소입니다", 0);
-  if (token) headers.authorization = await bearer(GITHUB_SCOPE, token);
+  if (token) {
+    const authorization = await bearer(GITHUB_SCOPE, token);
+    const value = githubTokenValue(authorization.slice("Bearer ".length));
+    if (isGithubUserCode(value)) throw new GithubApiError(githubCodeHint, 0);
+    if (!value || /\s/.test(value))
+      throw new GithubApiError("GitHub 토큰에 공백이나 줄바꿈이 없는지 확인하세요.", 0);
+    headers.authorization = `Bearer ${value}`;
+  }
   const response = await fetchImpl(url.toString(), {
     method: "GET",
     redirect: "error",
@@ -116,7 +137,41 @@ async function githubJson<T>(
     signal: deps.signal,
   });
   counter.requests += 1;
-  if (!response.ok) throw await githubFailure(response, context);
+  if (response.status === 401) {
+    if (!token)
+      throw new GithubApiError(
+        "GitHub에서 인증을 요청했습니다(401). 로그인하거나 공개 저장소인지 확인하세요.",
+        401,
+      );
+    if (path === "/user")
+      throw new GithubApiError(
+        "방금 발급한 토큰으로 GitHub 계정을 확인하지 못했습니다(401). 다시 로그인해 주세요.",
+        401,
+      );
+    const resource = url.pathname.endsWith("/pulls")
+      ? "PR"
+      : url.pathname.endsWith("/commits")
+        ? "커밋"
+        : "저장소 목록";
+    const detail = `${githubReadDenied} · ${context} ${resource}`;
+    if (!deps.verifyOnUnauthorized || deps.signal?.aborted)
+      throw new GithubApiError(`${detail}. 동기화를 눌러 계정 인증을 확인하세요.`, 401);
+    try {
+      await getGithubLogin(token, deps);
+    } catch (error) {
+      if (error instanceof GithubApiError && error.status === 401)
+        throw new GithubApiError(githubSyncUnauthorized, 401);
+      throw new GithubApiError(
+        `${detail}. 계정 인증을 확인하지 못했습니다. 잠시 후 다시 동기화해 주세요.`,
+        401,
+      );
+    }
+    throw new GithubApiError(
+      `${detail}. 계정 인증은 정상입니다. 저장소와 읽기 권한을 확인하세요.`,
+      401,
+    );
+  }
+  if (!response.ok) throw await githubFailure(response, context, url.pathname);
   return { data: (await response.json()) as T, next: nextLink(response.headers.get("link")) };
 }
 
@@ -125,17 +180,49 @@ function nextLink(link: string | null): string | null {
   return match?.[1] ?? null;
 }
 
-async function githubFailure(response: Response, context: string): Promise<GithubApiError> {
-  const body = (await response.text().catch(() => "")).slice(0, 160);
-  if (response.status === 404) return new GithubApiError(`${context}: 저장소나 계정을 찾을 수 없습니다`, 404);
-  if (response.status === 401) return new GithubApiError("GitHub 토큰이 유효하지 않습니다", 401);
-  if (response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0")
+async function githubFailure(
+  response: Response,
+  context: string,
+  path: string,
+): Promise<GithubApiError> {
+  const status = response.status;
+  if (status === 404)
     return new GithubApiError(
-      "GitHub API 요청 한도를 모두 썼습니다 · 토큰을 추가하거나 잠시 후 다시 시도하세요",
-      403,
+      `${context}: 저장소나 계정을 찾을 수 없습니다. 이름과 접근 권한을 확인하세요.`,
+      status,
     );
-  return new GithubApiError(`GitHub HTTP ${response.status}${body ? `: ${body}` : ""}`, response.status);
+  const delay = Number(response.headers.get("retry-after"));
+  const exhausted = response.headers.get("x-ratelimit-remaining") === "0";
+  if (status === 429 || (status === 403 && (exhausted || delay > 0))) {
+    const now = Date.now();
+    const reset =
+      delay > 0 ? now + delay * 1000 : Number(response.headers.get("x-ratelimit-reset")) * 1000;
+    const at = new Date(Math.ceil(reset / 60_000) * 60_000);
+    const retry =
+      reset > now && Number.isFinite(at.getTime())
+        ? `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")} 이후`
+        : "잠시 후";
+    return new GithubApiError(`${githubRateLimit} ${retry} 다시 시도하세요.`, status);
+  }
+  if (status === 403) {
+    const access = path.endsWith("/pulls")
+      ? "Pull requests"
+      : path.endsWith("/commits")
+        ? "Contents"
+        : "저장소 목록";
+    return new GithubApiError(`${context}: ${access} 읽기 권한을 확인하세요(403).`, status);
+  }
+  if (status === 409 && path.endsWith("/commits")) {
+    const body = await response.json().catch(() => null);
+    if (body?.message === "Git Repository is empty.") return new EmptyRepository(context, status);
+  }
+  return new GithubApiError(
+    `${context}: GitHub 응답 오류(${status}). 잠시 후 다시 시도하세요.`,
+    status,
+  );
 }
+
+class EmptyRepository extends GithubApiError {}
 
 export async function listGithubRepos(
   owner: string,
@@ -152,14 +239,20 @@ export async function listGithubRepos(
     `GitHub ${owner}`,
   );
   return data
-    .filter((repo) => !repo.fork && !repo.archived)
+    .filter((repo) => !repo.private && !repo.fork && !repo.archived)
     .slice(0, limit)
-    .map((repo) => ({ name: repo.name, owner: repo.owner.login, fork: repo.fork, archived: repo.archived }));
+    .map((repo) => ({
+      name: repo.name,
+      owner: repo.owner.login,
+      fork: repo.fork,
+      archived: repo.archived,
+    }));
 }
 
 interface GithubApiRepo {
   name: string;
   owner: { login: string };
+  private?: boolean;
   fork: boolean;
   archived: boolean;
 }
@@ -237,7 +330,11 @@ export async function collectGithubSamples(
         return dayOf(entry.commit.author?.date ?? entry.commit.committer?.date ?? "");
       },
       () => false,
-    );
+    ).catch((error) => {
+      if (error instanceof EmptyRepository) return null;
+      throw error;
+    });
+    if (!commits) continue;
     const merged = await collectCounts(
       `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls?state=closed&sort=updated&direction=desc&per_page=${PER_PAGE}`,
       plan.token,
@@ -368,7 +465,11 @@ export async function startGithubDeviceLogin(
     },
     deps,
   );
-  if (!started.device_code || !started.user_code)
+  if (
+    !started.device_code ||
+    typeof started.user_code !== "string" ||
+    !/^[A-Za-z0-9-]{1,40}$/.test(started.user_code)
+  )
     throw new GithubLoginError(
       `GitHub 로그인 코드를 받지 못했습니다: ${started.error_description ?? started.error ?? "앱 등록을 확인하세요"}`,
       "failed",

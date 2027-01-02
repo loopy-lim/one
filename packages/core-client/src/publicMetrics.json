@@ -1,0 +1,32 @@
+[
+  {
+    "name": "원달러 환율", "unit": "원/USD", "provider": "Frankfurter",
+    "aliases": ["원달러", "달러환율", "미국환율", "USDKRW", "USD/KRW"],
+    "url": "https://api.frankfurter.dev/v1/latest?base=USD&symbols=KRW", "field": "rates.KRW"
+  },
+  {
+    "name": "유로 환율", "unit": "원/EUR", "provider": "Frankfurter",
+    "aliases": ["유로환율", "원유로", "EURKRW", "EUR/KRW"],
+    "url": "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=KRW", "field": "rates.KRW"
+  },
+  {
+    "name": "일본 엔 환율", "unit": "원/100엔", "provider": "Frankfurter",
+    "aliases": ["엔화환율", "엔환율", "일본환율", "JPYKRW", "JPY/KRW"],
+    "url": "https://api.frankfurter.dev/v1/latest?base=JPY&symbols=KRW", "field": "rates.KRW", "scale": 100
+  },
+  {
+    "name": "비트코인 원화 시세", "unit": "원", "provider": "Upbit",
+    "aliases": ["비트코인가격", "비트코인시세", "BTC시세", "BTCKRW", "BTC/KRW"],
+    "url": "https://api.upbit.com/v1/ticker?markets=KRW-BTC", "field": "0.trade_price"
+  },
+  {
+    "name": "이더리움 원화 시세", "unit": "원", "provider": "Upbit",
+    "aliases": ["이더리움가격", "이더리움시세", "ETH시세", "ETHKRW", "ETH/KRW"],
+    "url": "https://api.upbit.com/v1/ticker?markets=KRW-ETH", "field": "0.trade_price"
+  },
+  {
+    "name": "서울 현재 기온", "unit": "°C", "provider": "Open-Meteo",
+    "aliases": ["서울기온", "서울현재기온", "서울지금기온", "서울온도", "서울현재온도"],
+    "url": "https://api.open-meteo.com/v1/forecast?latitude=37.5665&longitude=126.9780&current=temperature_2m", "field": "current.temperature_2m"
+  }
+]

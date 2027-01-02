@@ -1,5 +1,7 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { Button } from "../primitives/Controls";
+import { RegistrationCode } from "../primitives/RegistrationCode";
+import { ModelPicker } from "./ModelPicker";
 import { toast } from "@unikit-bridge/ui";
 import { Text, View } from "@unikit-bridge/ui/primitives";
 
@@ -143,75 +145,23 @@ export function CodexModelPicker({
   busy: boolean;
   close: () => void;
 }) {
-  const [choices, setChoices] = useState<string[]>();
-  const [attempt, setAttempt] = useState(0);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let active = true;
-    setError("");
-    login.bridge.models().then(
-      (ids) => {
-        if (active) setChoices(ids);
-      },
-      () => {
-        if (!active) return;
-        setError("모델 목록을 불러오지 못했어요. 기존 모델을 유지합니다.");
-        void login.check();
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [login.bridge, attempt]);
-  async function choose(id: string) {
-    try {
-      await login.selectModel(id);
-      close();
-    } catch {
-      setError("모델을 저장하지 못했어요. 다시 선택해 주세요.");
-      await login.check();
-    }
-  }
   return (
-    <View className="gap-2">
-      <Text className="text-sm font-semibold text-foreground">Codex 모델 · {login.model}</Text>
-      {!choices && !error && (
-        <Text className="text-sm text-muted-foreground">모델 불러오는 중…</Text>
-      )}
-      {choices && !choices.includes(login.model) && (
-        <Text className="text-sm text-muted-foreground">
-          현재 모델이 목록에 없어요. 다른 모델을 선택해 주세요.
-        </Text>
-      )}
-      <View className="flex-row flex-wrap gap-2">
-        {choices?.map((id) => (
-          <Button
-            key={id}
-            size="sm"
-            variant={id === login.model ? "default" : "secondary"}
-            disabled={busy || login.savingModel || id === login.model}
-            onPress={() => void choose(id)}
-          >
-            {id === login.model ? `${id} · 선택됨` : id}
-          </Button>
-        ))}
-      </View>
-      {!!error && !choices && (
-        <Button variant="outline" onPress={() => setAttempt((n) => n + 1)}>
-          다시 불러오기
-        </Button>
-      )}
-      {!!error && (
-        <Text accessibilityRole="alert" className="text-sm text-destructive">
-          {error}
-        </Text>
-      )}
-    </View>
+    <ModelPicker
+      current={login.model}
+      busy={busy || login.savingModel}
+      load={() => login.bridge.models()}
+      onFailure={login.check}
+      choose={async (id) => {
+        await login.selectModel(id);
+        close();
+      }}
+    />
   );
 }
 
 export function CodexConnection({ busy }: { busy: boolean }) {
   const login = useCodex();
+  const [choosing, setChoosing] = useState(false);
   if (!login) return null;
   const { status, ticket, error } = login;
   return (
@@ -235,16 +185,14 @@ export function CodexConnection({ busy }: { busy: boolean }) {
               OpenAI에서 아래 코드를 입력하고 승인한 뒤 돌아오세요. 다른 사람에게 코드를 보내지
               마세요.
             </Text>
-            <Text className="text-2xl font-semibold text-foreground">{ticket.code}</Text>
-            <Button
-              onPress={() =>
-                void login
-                  .open("https://auth.openai.com/codex/device")
-                  .catch(() => toast.error("브라우저를 열 수 없습니다."))
-              }
-            >
-              OpenAI에서 승인
-            </Button>
+            <Text className="text-xs text-muted-foreground">
+              https://auth.openai.com/codex/device
+            </Text>
+            <RegistrationCode
+              key={ticket.id}
+              code={ticket.code}
+              open={() => login.open("https://auth.openai.com/codex/device")}
+            />
             <Button variant="ghost" onPress={() => void login.disconnect()}>
               로그인 취소
             </Button>
@@ -267,9 +215,22 @@ export function CodexConnection({ busy }: { busy: boolean }) {
           )}
           {status === "ready" ? (
             <>
-              <Text className="text-sm text-foreground">
-                사용 모델: {login.model} · 채팅 상단에서 변경
-              </Text>
+              <Button
+                variant="secondary"
+                disabled={busy || login.savingModel}
+                aria-expanded={choosing}
+                onPress={() => setChoosing(!choosing)}
+              >
+                {choosing ? "모델 목록 닫기" : `모델 변경: ${login.model}`}
+              </Button>
+              {choosing && (
+                <CodexModelPicker
+                  key={login.session}
+                  login={login}
+                  busy={busy}
+                  close={() => setChoosing(false)}
+                />
+              )}
               <Button
                 disabled={busy || login.savingModel}
                 variant="outline"

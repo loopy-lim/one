@@ -111,7 +111,16 @@ struct CanvasLayer {
     radius: f64,
     #[serde(default)]
     bold: bool,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    icon: String,
 }
+
+const CANVAS_ICONS: [&str; 31] = [
+    "water", "moon", "steps", "reading", "focus", "coffee", "habit", "github", "usage", "health",
+    "flame", "dumbbell", "money", "star", "sun", "leaf", "bolt", "calendar", "bell", "gift",
+    "music", "laptop", "note", "check", "chart", "heart", "trophy", "sparkles", "clock", "code",
+    "apple",
+];
 
 fn canvas_json(canvas: &CanvasDesign) -> std::result::Result<String, String> {
     let color = |s: &str| {
@@ -124,7 +133,16 @@ fn canvas_json(canvas: &CanvasDesign) -> std::result::Result<String, String> {
     for l in &canvas.layers {
         if !matches!(
             l.kind.as_str(),
-            "value" | "unit" | "date" | "delta" | "text" | "rect" | "bars" | "line" | "ring"
+            "value"
+                | "unit"
+                | "date"
+                | "delta"
+                | "text"
+                | "rect"
+                | "bars"
+                | "line"
+                | "ring"
+                | "image"
         ) || !color(&l.color)
             || l.x < 0.
             || l.y < 0.
@@ -136,6 +154,7 @@ fn canvas_json(canvas: &CanvasDesign) -> std::result::Result<String, String> {
             || (l.kind == "text") == l.text.trim().is_empty()
             || l.text.chars().any(char::is_control)
             || l.text.chars().count() > 120
+            || (l.kind == "image" && !CANVAS_ICONS.contains(&l.icon.as_str()))
         {
             return Err("디자인 요소의 위치, 종류, 색상 또는 문구를 확인하세요.".into());
         }

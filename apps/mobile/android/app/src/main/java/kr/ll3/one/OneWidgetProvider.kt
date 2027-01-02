@@ -38,6 +38,41 @@ private const val PINNED = "kr.ll3.one.WIDGET_PINNED"
 private fun Context.cards() = getSharedPreferences("one.widget", Context.MODE_PRIVATE)
 private fun Context.provider() = ComponentName(this, OneWidgetProvider::class.java)
 
+private fun iconGlyph(name: String): String = when (name) {
+  "water" -> "💧"
+  "moon" -> "🌙"
+  "steps" -> "👟"
+  "reading" -> "📖"
+  "focus" -> "🎯"
+  "coffee" -> "☕"
+  "habit" -> "✅"
+  "github" -> "🐙"
+  "usage" -> "💳"
+  "health" -> "❤️"
+  "flame" -> "🔥"
+  "dumbbell" -> "🏋️"
+  "money" -> "🪙"
+  "star" -> "⭐"
+  "sun" -> "☀️"
+  "leaf" -> "🌿"
+  "bolt" -> "⚡"
+  "calendar" -> "📅"
+  "bell" -> "🔔"
+  "gift" -> "🎁"
+  "music" -> "🎵"
+  "laptop" -> "💻"
+  "note" -> "📝"
+  "check" -> "✔️"
+  "chart" -> "📊"
+  "heart" -> "💗"
+  "trophy" -> "🏆"
+  "sparkles" -> "✨"
+  "clock" -> "🕒"
+  "code" -> "⌨️"
+  "apple" -> "🍎"
+  else -> "•"
+}
+
 class OneWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = render(context)
 
@@ -268,6 +303,13 @@ class OneWidgetProvider : AppWidgetProvider() {
         canvas.clipRect(x, y, x+w, y+h)
         when (l.getString("kind")) {
           "rect" -> canvas.drawRoundRect(x, y, x+w, y+h, radius, radius, paint)
+          "image" -> {
+            val glyph = iconGlyph(l.optString("icon"))
+            paint.textSize = minOf(w, h) * 0.92f
+            paint.isFakeBoldText = false
+            val left = x + (w - paint.measureText(glyph)) / 2
+            canvas.drawText(glyph, left, y + h/2 - (paint.ascent()+paint.descent())/2, paint)
+          }
           "ring" -> {
             val r = minOf(w,h) * 0.45f
             val cx = x + w/2

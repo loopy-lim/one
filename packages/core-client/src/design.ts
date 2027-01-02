@@ -1,8 +1,9 @@
 import type { HydratedArtifact, HydratedQueryResult } from "./contract";
 
 import { amount, changeLabel, unitLabel } from "./metricDisplay";
+import { isCanvasIcon } from "./designIcons";
 
-const kinds = ["text", "unit", "value", "delta", "date", "line", "bars", "rect", "ring"] as const;
+const kinds = ["text", "unit", "value", "delta", "date", "line", "bars", "rect", "ring", "image"] as const;
 export interface Layer {
   kind: (typeof kinds)[number];
   x: number;
@@ -13,6 +14,7 @@ export interface Layer {
   radius?: number;
   text?: string;
   bold?: boolean;
+  icon?: string;
 }
 export interface Design {
   background: string;
@@ -30,7 +32,7 @@ export function designOf(item: HydratedArtifact): Design | undefined {
     return {
       background,
       layers: layers.map(
-        ({ kind, x, y, w, h, color: ink, radius = 0, bold = false, text = "" }) => {
+        ({ kind, x, y, w, h, color: ink, radius = 0, bold = false, text = "", icon }) => {
           if (
             !kinds.includes(kind) ||
             !color.test(ink) ||
@@ -45,10 +47,22 @@ export function designOf(item: HydratedArtifact): Design | undefined {
             radius > 200 ||
             typeof bold !== "boolean" ||
             typeof text !== "string" ||
-            text.length > 240
+            text.length > 240 ||
+            (kind === "image" && (typeof icon !== "string" || !isCanvasIcon(icon)))
           )
             throw new Error();
-          return { kind, x, y, w, h, color: ink, radius, bold, ...(kind === "text" && { text }) };
+          return {
+            kind,
+            x,
+            y,
+            w,
+            h,
+            color: ink,
+            radius,
+            bold,
+            ...(kind === "text" && { text }),
+            ...(kind === "image" && typeof icon === "string" && { icon }),
+          };
         },
       ),
     };
@@ -103,7 +117,7 @@ export function drawDesign(design: Design, q: HydratedQueryResult) {
             Math.max(0, q.currentValue / (q.unit === "%" ? 100 : q.targetValue || 100)),
           ),
         };
-      if (kind === "rect") return layer;
+      if (kind === "rect" || kind === "image") return layer;
       const text = layer === percent && goal
         ? `${completed ? 100 : Math.min(99, Math.round(q.currentValue / goal * 100))}%`
         : kind === "text" ? (layer.text ?? "") : labels[kind];

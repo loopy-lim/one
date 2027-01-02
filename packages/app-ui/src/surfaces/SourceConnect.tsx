@@ -6,6 +6,9 @@ import type {
 } from "@one/core-client/contract";
 import {
   getGithubLogin,
+  githubCodeHint,
+  DEFAULT_REPO_LIMIT,
+  isGithubUserCode,
   parseRepoList,
   startGithubDeviceLogin,
   type GithubDeviceLogin,
@@ -15,8 +18,11 @@ import { Button, Input } from "../primitives/Controls";
 import { Field, FieldLabel, Switch } from "@unikit-bridge/ui";
 import { ChevronDownIcon, ChevronUpIcon, Text, View } from "@unikit-bridge/ui/primitives";
 import { OneIcon } from "../primitives/OneIcon";
-import { describeConnection, describeSyncedSource } from "../sourceText";
+import { RegistrationCode } from "../primitives/RegistrationCode";
+import { describeConnection, describeSyncedSource, githubStatus } from "../sourceText";
+import { formatRunTime } from "../compilerText";
 import { GITHUB_SCOPE } from "@one/core-client/security";
+import { publicGithubRefreshMinutes } from "@one/core-client/connections";
 import { CredentialField } from "./Security";
 import type { SourceSyncController } from "../useSourceSync";
 
@@ -51,6 +57,7 @@ export function SourceRow({
   channel,
   snapshot,
   healthConnect,
+  healthKit,
   githubClientId,
   openVerification,
   actions,
@@ -60,6 +67,7 @@ export function SourceRow({
   channel: string;
   snapshot: AppSnapshot;
   healthConnect?: HealthConnectConnector;
+  healthKit?: HealthConnectConnector;
   githubClientId?: string;
   openVerification?: (url: string) => Promise<unknown>;
   actions: SourceRowActions;
@@ -70,10 +78,14 @@ export function SourceRow({
   const count = metrics.reduce((total, metric) => total + metric.sampleCount, 0);
   const settings = snapshot.sourceSettings.find((item) => item.source === sourceKey);
   const real = Boolean(settings?.realData);
-  const isHealth = sourceKey === "health_connect";
+  const isHealthConnect = sourceKey === "health_connect";
+  const isHealthKit = sourceKey === "healthkit";
+  const isHealth = isHealthConnect || isHealthKit;
   const isGithub = sourceKey === "github";
-  const realCapable = isGithub || (isHealth && Boolean(healthConnect));
-  const busy = actions.syncing === sourceKey;
+  const realCapable =
+    isGithub || (isHealthConnect && Boolean(healthConnect)) || (isHealthKit && Boolean(healthKit));
+  const syncing = actions.syncing === sourceKey;
+  const busy = Boolean(actions.syncing);
   const [editing, setEditing] = useState(false);
   const [details, setDetails] = useState(false);
   const [draft, setDraft] = useState<GithubDraft>(() => draftOf(settings));
@@ -91,13 +103,15 @@ export function SourceRow({
     setEditing(true);
   }
 
-  const statusLine =
-    !real && connected
+  const status = githubStatus(settings);
+  const needsLogin = status?.needsLogin;
+  const enteredCode = isGithubUserCode(draft.token);
+  const statusLine = !connected
+    ? channel
+    : !real
       ? `샘플 · ${days}일`
-      : isGithub && real && !count
-        ? "연결됨 · 최근 활동 없음"
-        : describeConnection({ connected, real, days, count });
-  const lastSync = describeSyncedSource(settings);
+      : describeConnection({ connected, real, days, count });
+  const lastSync = status ? undefined : describeSyncedSource(settings);
 
   async function saveGithub() {
     const saved = await actions.saveGithub({
@@ -134,7 +148,7 @@ export function SourceRow({
       setDraft({
         ...(editing ? draft : draftOf(settings)),
         token,
-        account: editing ? draft.account.trim() || account : account,
+        account: editing ? draft.account.trim() || account : settings?.account.trim() || account,
       });
       if (!editing) setDetails(Boolean(settings?.repos.length));
       setEditing(true);
@@ -165,25 +179,67 @@ export function SourceRow({
     <View className="gap-3">
       <View className="flex-row items-center gap-3">
         <OneIcon name={isGithub ? "github" : "health"} />
-        <View className="flex-1 gap-0.5">
+        <View className="min-w-0 flex-1 gap-0.5">
           <Text className="text-lg font-semibold text-foreground">{title}</Text>
           {!editing && !loggingIn && (
-            <Text className="text-xs text-muted-foreground">
-              {connected ? statusLine : channel}
+            <Text className="text-sm text-muted-foreground">
+              {status && settings ? `@${settings.account}` : statusLine}
             </Text>
           )}
         </View>
+        {status && !editing && !loggingIn && (
+          <Text
+            className={
+              status.failed && !syncing
+                ? "text-sm font-medium text-destructive"
+                : "text-sm font-medium text-foreground"
+            }
+          >
+            {syncing ? "동기화 중" : status.label}
+          </Text>
+        )}
       </View>
+      {isGithub && !editing && !loggingIn && !real && (
+        <Text className="text-sm text-muted-foreground">
+          공개 저장소는 사용자명만 입력하세요. 비공개 저장소에는 읽기 토큰이 필요해요.
+        </Text>
+      )}
+      {status && settings && !editing && !loggingIn && (
+        <View className="gap-1.5 border-t border-border pt-3">
+          <Text className="text-xs text-muted-foreground">
+            {settings.repos.length
+              ? `직접 선택한 저장소 ${settings.repos.length}개`
+              : `최근 공개 저장소 최대 ${DEFAULT_REPO_LIMIT}개`}
+            {settings.autoSync ? " · 자동 동기화" : " · 수동 동기화"}
+          </Text>
+          {!syncing && status.summary && (
+            <Text
+              accessibilityRole={status.failed ? "alert" : undefined}
+              className="text-sm font-medium text-foreground"
+            >
+              {status.summary}
+            </Text>
+          )}
+          {!syncing && status.reason && (
+            <Text className="text-sm text-muted-foreground">{status.reason}</Text>
+          )}
+          {settings.lastSyncAt && !syncing && (
+            <Text className="text-xs text-muted-foreground">
+              {status.failed ? "마지막 시도" : "마지막 동기화"} {formatRunTime(settings.lastSyncAt)}
+            </Text>
+          )}
+        </View>
+      )}
       {!loggingIn && !approved && (!editing || (real && githubClientId)) && (
-        <View className={real && !editing ? "flex-row flex-wrap gap-2" : "gap-2"}>
-          {isGithub && githubClientId && (!real || editing) && (
+        <View className="gap-2">
+          {isGithub && githubClientId && (!real || editing || status?.offerLogin) && (
             <Button
               className="h-12 rounded-xl"
-              variant={editing ? "outline" : "default"}
+              variant={editing || status?.fallback ? "outline" : "default"}
               disabled={busy}
               onPress={() => void startLogin()}
             >
-              GitHub으로 로그인
+              {needsLogin ? "GitHub 다시 로그인" : "GitHub으로 로그인"}
             </Button>
           )}
           {!real && !editing && (
@@ -210,30 +266,40 @@ export function SourceRow({
             </>
           )}
           {real && !editing && (
-            <>
+            <View className="flex-row flex-wrap gap-2">
               <Button
                 size="sm"
+                className={isGithub ? "min-h-10 flex-1 rounded-xl" : undefined}
                 disabled={busy}
+                variant={
+                  status?.offerLogin && githubClientId && status.failed ? "outline" : "default"
+                }
                 accessibilityLabel={`${title} 동기화`}
                 onPress={() => actions.sync(sourceKey)}
               >
-                {busy ? "동기화 중…" : "동기화"}
+                {syncing ? "동기화 중…" : status?.failed ? "다시 시도" : "동기화"}
               </Button>
-              {isGithub && (
-                <Button size="sm" variant="secondary" disabled={busy} onPress={openEditor}>
+              {isGithub ? (
+                <Button
+                  className="rounded-xl"
+                  variant="outline"
+                  disabled={busy}
+                  onPress={openEditor}
+                >
                   설정
                 </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={busy}
+                  accessibilityLabel={`${title} 실제 연결 해제`}
+                  onPress={actions.disconnectReal}
+                >
+                  연결 해제
+                </Button>
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                accessibilityLabel={`${title} 실제 연결 해제`}
-                onPress={actions.disconnectReal}
-              >
-                연결 해제
-              </Button>
-            </>
+            </View>
           )}
         </View>
       )}
@@ -253,22 +319,14 @@ export function SourceRow({
           {login ? (
             <>
               <Text className="text-sm text-foreground">
-                {githubApprovalUrl}에서 아래 코드를 입력하고 승인한 뒤 One으로 돌아오세요.
+                GitHub에 아래 코드를 붙여넣고 승인한 뒤 One으로 돌아오세요.
               </Text>
-              <Text className="text-2xl font-bold tracking-widest text-foreground">
-                {login.userCode}
-              </Text>
-              {openVerification && (
-                <Button
-                  onPress={() =>
-                    void openVerification(githubApprovalUrl).catch(() =>
-                      setLoginNote("브라우저에서 위 주소를 직접 열어 주세요."),
-                    )
-                  }
-                >
-                  GitHub 승인 페이지 열기
-                </Button>
-              )}
+              <Text className="text-xs text-muted-foreground">{githubApprovalUrl}</Text>
+              <RegistrationCode
+                key={login.userCode}
+                code={login.userCode}
+                open={openVerification && (() => openVerification(githubApprovalUrl))}
+              />
             </>
           ) : (
             <Text className="text-sm text-foreground">GitHub 로그인 코드 요청 중…</Text>
@@ -292,9 +350,14 @@ export function SourceRow({
               placeholder="예: octocat"
             />
           </Field>
+          {!details && (
+            <Text className="text-xs text-muted-foreground">
+              {`최근 업데이트한 공개 저장소를 최대 ${DEFAULT_REPO_LIMIT}개까지 가져와요.`}
+            </Text>
+          )}
           <Button
-            variant="ghost"
-            className="self-start"
+            variant="outline"
+            className="justify-between rounded-xl"
             aria-expanded={details}
             onPress={() => setDetails(!details)}
           >
@@ -317,7 +380,7 @@ export function SourceRow({
                   placeholder="예: app, website"
                 />
                 <Text className="text-xs text-muted-foreground">
-                  기본값은 최근 공개 저장소 6개예요.
+                  {`비워 두면 최근 공개 저장소를 최대 ${DEFAULT_REPO_LIMIT}개까지 가져와요.`}
                 </Text>
               </Field>
               {!approved && (
@@ -328,13 +391,26 @@ export function SourceRow({
                   value={draft.token}
                   saved={settings?.token}
                   onChange={(token) => setDraft((previous) => ({ ...previous, token }))}
-                  placeholder="필요할 때만 입력"
+                  placeholder="개인 액세스 토큰"
                 />
               )}
             </>
           )}
-          <View className="flex-row items-center justify-between gap-3">
-            <Text className="min-w-0 flex-1 text-sm font-medium text-foreground">자동 동기화</Text>
+          {enteredCode && (
+            <Text accessibilityRole="alert" className="text-sm text-destructive">
+              {githubCodeHint}
+            </Text>
+          )}
+          <View className="flex-row items-center justify-between gap-3 border-t border-border pt-3">
+            <View className="min-w-0 flex-1 gap-1">
+              <Text className="text-sm font-medium text-foreground">자동 동기화</Text>
+              <Text className="text-xs text-muted-foreground">
+                {draft.autoSync ? "앱 실행 및 홈 위젯 갱신 시" : "동기화를 누를 때만"}
+                {draft.autoSync &&
+                  !draft.token &&
+                  ` · 앱 재실행 시 최소 ${publicGithubRefreshMinutes}분 간격`}
+              </Text>
+            </View>
             <Switch
               className="h-6 w-10 px-1"
               accessibilityLabel="GitHub 자동 동기화"
@@ -344,13 +420,12 @@ export function SourceRow({
           </View>
           <Text className="text-xs text-muted-foreground">
             {`최근 ${settings?.syncDays || 30}일 커밋·병합 PR`}
-            {draft.autoSync && " · 앱 실행 및 홈 위젯 갱신 시"}
             {draft.token && " · 토큰은 기기에만 저장"}
           </Text>
           <View className="flex-row flex-wrap gap-2">
             <Button
-              className="h-11 rounded-xl"
-              disabled={busy || !draft.account.trim()}
+              className="min-h-11 flex-1 rounded-xl"
+              disabled={busy || enteredCode || !draft.account.trim()}
               accessibilityLabel="GitHub 실제 연결 저장"
               onPress={() => void saveGithub()}
             >
@@ -368,6 +443,20 @@ export function SourceRow({
               취소
             </Button>
           </View>
+          {real && !approved && (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              accessibilityLabel="GitHub 실제 연결 해제"
+              onPress={() => {
+                setEditing(false);
+                setDraft(draftOf(undefined));
+                actions.disconnectReal();
+              }}
+            >
+              연결 해제
+            </Button>
+          )}
         </View>
       )}
     </View>

@@ -8,4 +8,4 @@ export interface Spec extends TurboModule {
   readDaily(today: string, days: number): Promise<Object>;
 }
 
-export default TurboModuleRegistry.getEnforcing<Spec>("OneHealthConnect");
+export default TurboModuleRegistry.get<Spec>("OneHealthConnect");

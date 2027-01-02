@@ -448,6 +448,7 @@ pub struct SourceSettings {
     pub updated_at: String,
     pub last_sync_at: Option<String>,
     pub last_sync_detail: Option<String>,
+    pub last_sync_outcome: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]

@@ -280,6 +280,7 @@ export interface SourceSettings {
   updatedAt: string;
   lastSyncAt?: string | null;
   lastSyncDetail?: string | null;
+  lastSyncOutcome?: string | null;
 }
 
 export interface UpdateSourceSettingsInput {
@@ -346,7 +347,14 @@ export interface SubmitCompiledOutput {
   snapshot: AppSnapshot;
 }
 
+export interface CodexQuota {
+  binding: string;
+  windows: { seconds: 18000 | 604800; used: number; resetAt?: number }[];
+}
+
 export interface OneEngineClient {
+  codexQuota?: (binding: string) => Promise<CodexQuota>;
+  googleAccess?: (interactive: boolean) => Promise<{ access: string; binding: string }>;
   browserOAuth?: import('./browserOAuth').BrowserOAuth;
   publicClients?: import('./oauthClients').ClientCache;
   initStore(input: { dbPath: string }): Promise<AppSnapshot>;

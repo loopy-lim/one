@@ -17,6 +17,7 @@ struct Plan {
     base_url: String,
     path: String,
     auth: String,
+    binding: Option<String>,
     field: String,
     reduce: String,
     scale: f64,
@@ -143,6 +144,7 @@ impl Plan {
             || plan.combine.len() > 3
             || plan.combine.iter().any(|step| {
                 !matches!(step.op.as_str(), "add" | "subtract" | "multiply" | "divide")
+                    || step.source.is_quota()
                     || !step.source.combine.is_empty()
                     || step.source.interval_minutes != 0
             })
@@ -160,7 +162,7 @@ impl Plan {
     }
 
     fn bundled(&self) -> bool {
-        self.auth == "oauth" || !self.combine.is_empty()
+        matches!(self.auth.as_str(), "oauth" | "relay") || !self.combine.is_empty()
     }
 
     fn check_inputs(&self, raw: &str) -> Result<()> {
@@ -181,6 +183,68 @@ impl Plan {
         Ok(())
     }
 
+    fn is_quota(&self) -> bool {
+        matches!(self.auth.as_str(), "codex" | "google" | "relay")
+    }
+
+    fn valid_auth(&self) -> bool {
+        if !self.is_quota() {
+            return self.binding.is_none()
+                && matches!(
+                    self.auth.as_str(),
+                    "none" | "bearer" | "x-api-key" | "oauth"
+                );
+        }
+        let valid_source = match self.auth.as_str() {
+            "google" => {
+                let mut parts = self.field.split(':');
+                let valid_part = |part: &str| {
+                    (1..=96).contains(&part.len())
+                        && part.as_bytes()[0].is_ascii_alphanumeric()
+                        && part
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+                };
+                self.binding.as_ref().is_some_and(|id| {
+                    id.len() == 43
+                        && id
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b))
+                }) && self.base_url == "https://cloudcode-pa.googleapis.com"
+                    && self.path == "/v1internal:retrieveUserQuota"
+                    && parts.next().is_some_and(valid_part)
+                    && parts.next().is_none_or(valid_part)
+                    && parts.next().is_none()
+            }
+            "relay" => {
+                self.binding.is_none()
+                    && public_origin(&self.base_url)
+                    && self.path == "/v1/claude/quota"
+                    && matches!(self.field.as_str(), "five_hour" | "seven_day")
+            }
+            _ => {
+                self.binding.as_ref().is_some_and(|id| {
+                    id.len() == 36 && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+                }) && self.base_url == "https://chatgpt.com/backend-api"
+                    && self.path == "/wham/usage"
+                    && matches!(self.field.as_str(), "fiveHour.used" | "weekly.used")
+            }
+        };
+        let conversion = if self.auth == "google" {
+            (100.0, 0.0)
+        } else {
+            (-1.0, 100.0)
+        };
+        valid_source
+            && self.unit == "%"
+            && self.reduce == "single"
+            && (self.scale, self.offset) == conversion
+            && self.interval_minutes == 120
+            && self.headers.is_empty()
+            && self.pagination.is_none()
+            && self.combine.is_empty()
+    }
+
     fn validate(&self) -> Result<()> {
         let plan = self;
         if plan.name.trim().is_empty()
@@ -191,10 +255,7 @@ impl Plan {
             || !plan.path.starts_with('/')
             || plan.path.starts_with("//")
             || plan.path.contains(['#', '\\'])
-            || !matches!(
-                plan.auth.as_str(),
-                "none" | "bearer" | "x-api-key" | "oauth"
-            )
+            || !plan.valid_auth()
             || (plan.auth == "oauth") != plan.oauth.is_some()
             || plan
                 .oauth
@@ -276,9 +337,16 @@ impl Engine {
             let mut plans = engine.store.api_connections()?;
             let mut scope = String::new();
             let mut sealed_inputs = String::new();
+            if plan.is_quota() && !(0.0..=100.0).contains(&input.value) {
+                return Err(invalid("구독 한도 값을 확인하세요"));
+            }
             if plan.bundled() {
                 plan.check_inputs(&input.credential)?;
                 sealed_inputs = input.credential;
+            } else if plan.is_quota() {
+                if !input.credential.is_empty() {
+                    return Err(invalid("구독 한도 연결을 확인하세요"));
+                }
             } else if plan.auth != "none" {
                 scope = plan.base_url;
                 if !input.credential.starts_with("one:sealed:v1:")
@@ -335,15 +403,23 @@ impl Engine {
             if input.disconnect {
                 plans.remove(key);
                 engine.store.set_disconnected(&[key])?;
-            } else if !input.sealed_inputs.is_empty() {
-                if entry.sealed_inputs != input.previous_inputs {
-                    return Err(invalid("인증이 변경되었습니다"));
-                }
-                Plan::parse(&entry.plan_json)?.check_inputs(&input.sealed_inputs)?;
-                entry.sealed_inputs = input.sealed_inputs;
             } else {
-                engine.save_reading(key, input.value)?;
-                entry.last_sync = Utc::now().to_rfc3339();
+                let plan = Plan::parse(&entry.plan_json)?;
+                let rotating = !input.sealed_inputs.is_empty();
+                if rotating {
+                    if entry.sealed_inputs != input.previous_inputs {
+                        return Err(invalid("인증이 변경되었습니다"));
+                    }
+                    plan.check_inputs(&input.sealed_inputs)?;
+                    entry.sealed_inputs = input.sealed_inputs;
+                }
+                if !rotating || plan.auth == "relay" {
+                    if plan.is_quota() && !(0.0..=100.0).contains(&input.value) {
+                        return Err(invalid("구독 한도 값을 확인하세요"));
+                    }
+                    engine.save_reading(key, input.value)?;
+                    entry.last_sync = Utc::now().to_rfc3339();
+                }
             }
             engine.save_connections(&plans)?;
             engine.snapshot()

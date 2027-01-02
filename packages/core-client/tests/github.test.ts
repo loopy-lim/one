@@ -4,16 +4,19 @@ import {
   GITHUB_PRS,
   collectGithubSamples,
   getGithubLogin,
+  listGithubRepos,
   localDay,
   parseRepoList,
   startGithubDeviceLogin,
   windowDays,
 } from "../src/github";
 import type { AppSnapshot, OneEngineClient, SourceSettings } from "../src/contract";
+import { recentlySyncedPublicGithub } from "../src/connections";
 import {
   healthSamples,
   syncGithub,
   syncHealthConnect,
+  syncHealthKit,
   type HealthConnectConnector,
 } from "../src/sources";
 
@@ -167,6 +170,65 @@ describe("github sample collection", () => {
     expect(api.headers.every((headers) => headers.authorization === "Bearer ghp_x")).toBe(true);
   });
 
+  test("distinguishes login, saved credentials and anonymous GitHub 401 responses", async () => {
+    const denied = { status: 401, body: { message: "do-not-show" } };
+    const api = router({ "/user": denied, "/users/test/repos": denied });
+    await expect(getGithubLogin("gho_demo", api)).rejects.toThrow("방금 발급한");
+    await expect(listGithubRepos("test", api, "ghp_demo")).rejects.toThrow("저장소 목록");
+    await expect(listGithubRepos("test", api)).rejects.toThrow("공개 저장소");
+    expect(api.headers[2]?.authorization).toBeUndefined();
+  });
+
+  test("only an authenticated interactive sync checks a rejected credential once", async () => {
+    const denied = { status: 401, body: { message: "do-not-display" } };
+    for (const [status, hint] of [[200, "계정 인증은 정상"], [401, "다시 로그인"], [503, "확인하지 못"]] as const) {
+      const api = router({
+        "/users/test/repos": denied,
+        "/user": { status, body: status === 200 ? { login: "test" } : denied.body },
+      });
+      const request = listGithubRepos("test", { ...api, verifyOnUnauthorized: true }, "ghp_demo");
+      await expect(request).rejects.toThrow(hint);
+      expect(api.calls.map((url) => url.split("?")[0])).toEqual(["/users/test/repos", "/user"]);
+      expect(api.headers.map((h) => h.authorization)).toEqual(["Bearer ghp_demo", "Bearer ghp_demo"]);
+    }
+    const api = router({ "/users/test/repos": denied, "/user": denied });
+    const interactive = { ...api, verifyOnUnauthorized: true };
+    await expect(listGithubRepos("test", interactive)).rejects.toThrow("공개 저장소");
+    await expect(getGithubLogin("gho_demo", interactive)).rejects.toThrow("방금 발급한");
+    expect(api.calls).toHaveLength(2);
+  });
+
+  test("sends a pasted GitHub authorization header once, never a device approval code", async () => {
+    const api = router({ "/users/test/repos": { body: [] } });
+    for (const token of ["ghp_demo", "Bearer ghp_demo", "Authorization: token ghp_demo"]) {
+      await listGithubRepos("test", api, token);
+      expect(api.headers.at(-1)?.authorization).toBe("Bearer ghp_demo");
+    }
+    await expect(listGithubRepos("test", api, "ABCD-EFGH")).rejects.toThrow("승인 코드");
+    expect(api.calls).toHaveLength(3);
+  });
+
+  test("skips empty repositories, not arbitrary conflicts", async () => {
+    const plan = { owner: "example", repos: ["new", "active"], days: 3 };
+    const api = router({
+      "/repos/example/new/commits": { status: 409, body: { message: "Git Repository is empty." } },
+      "/repos/example/active/commits": { body: [commit("2026-12-08T02:00:00Z")] },
+      "/repos/example/active/pulls": { body: [] },
+    });
+    const result = await collectGithubSamples(plan, { ...api, now, dayOf: utcDay });
+    expect(result.repos).toEqual(["active"]);
+    expect(api.calls).toHaveLength(3);
+    const conflict = router({ "/repos/example/new/commits": { status: 409, body: {} } });
+    await expect(collectGithubSamples(plan, conflict)).rejects.toThrow("409");
+  });
+
+  test("honors secondary rate limits before suggesting repository permission changes", async () => {
+    const api = router({
+      "/users/example/repos": { status: 403, headers: { "retry-after": "60" }, body: {} },
+    });
+    await expect(listGithubRepos("example", api)).rejects.toThrow(/요청 한도.*\d+:\d{2} 이후/);
+  });
+
   test("explains missing repositories and exhausted request limits", async () => {
     const missing = router({
       "/repos/loopy-lim/gone/commits": { status: 404, body: { message: "Not Found" } },
@@ -223,7 +285,7 @@ function fakeClient(snapshot: Partial<AppSnapshot> = {}) {
       return update({
         ...current,
         sourceSettings: current.sourceSettings.map((item) =>
-          item.source === source ? { ...item, lastSyncAt: "now", lastSyncDetail: detail } : item,
+          item.source === source ? { ...item, lastSyncAt: "now", lastSyncDetail: detail, lastSyncOutcome: outcome } : item,
         ),
       });
     },
@@ -232,6 +294,84 @@ function fakeClient(snapshot: Partial<AppSnapshot> = {}) {
 }
 
 describe("source sync", () => {
+  test("only recent successful anonymous syncs suppress another app launch refresh", () => {
+    const at = now.getTime();
+    const saved = {
+      ...githubSettings([]),
+      lastSyncAt: now.toISOString(),
+      lastSyncOutcome: "accepted",
+    };
+    expect(recentlySyncedPublicGithub(saved, at + 899_999)).toBe(true);
+    expect(recentlySyncedPublicGithub(saved, at + 900_000)).toBe(false);
+    expect(recentlySyncedPublicGithub(saved, at - 1)).toBe(false);
+    expect(recentlySyncedPublicGithub({ ...saved, token: "ghp_fixture" }, at)).toBe(false);
+    expect(recentlySyncedPublicGithub({ ...saved, lastSyncOutcome: "failed" }, at)).toBe(false);
+    expect(recentlySyncedPublicGithub({ ...saved, source: "health_connect" }, at)).toBe(false);
+  });
+
+  test("a rejected token retries only automatic public discovery, without reusing credentials", async () => {
+    for (const verifyOnUnauthorized of [false, true]) {
+      const settings = { ...githubSettings([]), token: "ghp_fixture" };
+      const fake = fakeClient({ sourceSettings: [settings] });
+      const paths: string[] = [];
+      const result = await syncGithub(fake.client, settings, {
+        now,
+        dayOf: utcDay,
+        verifyOnUnauthorized,
+        fetch: async (input, init) => {
+          const path = new URL(input).pathname;
+          const authenticated = new Headers(init?.headers).has("authorization");
+          paths.push(`${authenticated ? "auth" : "public"}:${path}`);
+          if (authenticated) return Response.json({}, { status: 401 });
+          if (path.endsWith("/repos"))
+            return Response.json([
+              { name: "one", owner: { login: "loopy-lim" } },
+              { name: "private", owner: { login: "loopy-lim" }, private: true },
+            ]);
+          return Response.json(path.endsWith("/commits") ? [commit("2026-12-08T02:00:00Z")] : []);
+        },
+      });
+      expect(paths).toEqual([
+        "auth:/users/loopy-lim/repos",
+        ...(verifyOnUnauthorized ? ["auth:/user"] : []),
+        "public:/users/loopy-lim/repos",
+        "public:/repos/loopy-lim/one/commits",
+        "public:/repos/loopy-lim/one/pulls",
+      ]);
+      expect(result.outcome).toBe("accepted");
+      expect(result.detail).toContain("공개 저장소만");
+      expect(result.detail).toContain("커밋 1건");
+      const saved = result.snapshot!.sourceSettings[0]!;
+      expect(saved).toMatchObject({ token: settings.token, lastSyncOutcome: "accepted" });
+      expect(
+        recentlySyncedPublicGithub({ ...saved, lastSyncAt: now.toISOString() }, now.getTime()),
+      ).toBe(true);
+    }
+  });
+
+  test("anonymous fallback is bounded and never used for named repos or rate limits", async () => {
+    for (const [repos, status, attempts] of [
+      [[], 401, 2],
+      [["private"], 401, 1],
+      [[], 403, 1],
+      [[], 429, 1],
+    ] as const) {
+      const settings = { ...githubSettings([...repos]), token: "ghp_fixture" };
+      const fake = fakeClient({ sourceSettings: [settings] });
+      const calls: boolean[] = [];
+      const result = await syncGithub(fake.client, settings, {
+        fetch: async (_, init) => {
+          calls.push(new Headers(init?.headers).has("authorization"));
+          return Response.json({ message: settings.token }, { status });
+        },
+      });
+      expect(calls).toEqual(attempts === 1 ? [true] : [true, false]);
+      expect(result.outcome).toBe("failed");
+      expect(result.detail).not.toContain(settings.token);
+      expect(fake.ingested).toEqual([]);
+    }
+  });
+
   test("a quiet repository is an accepted sync, not a missing repository", async () => {
     const api = router({
       "/repos/loopy-lim/quiet/commits": { body: [] },
@@ -239,7 +379,11 @@ describe("source sync", () => {
     });
     const settings = githubSettings(["quiet"]);
     const fake = fakeClient({ sourceSettings: [settings] });
-    const result = await syncGithub(fake.client, settings, { fetch: api.fetch, now, dayOf: utcDay });
+    const result = await syncGithub(fake.client, settings, {
+      fetch: api.fetch,
+      now,
+      dayOf: utcDay,
+    });
     expect(result.outcome).toBe("accepted");
     expect(result.detail).toBe("최근 3일 동안 커밋·병합 활동이 없어요.");
   });
@@ -256,11 +400,11 @@ describe("source sync", () => {
       dayOf: utcDay,
     });
     expect(result.outcome).toBe("accepted");
-    expect(result.detail).toBe("1개 저장소 · 3일 · 기록 6건");
+    expect(result.detail).toBe("3일 · 커밋 1건 · 병합 PR 0건");
     expect(fake.calls).toEqual([
       "connect:github:0",
       "ingest:6:true",
-      "record:github:accepted:1개 저장소 · 3일 · 기록 6건",
+      "record:github:accepted:3일 · 커밋 1건 · 병합 PR 0건",
     ]);
     expect(result.snapshot?.sourceSettings[0].lastSyncDetail).toBe(result.detail);
   });
@@ -330,6 +474,46 @@ describe("source sync", () => {
       "record:health_connect:accepted:30일 · 걸음 1일 · 수면 1일",
     ]);
     expect(result.outcome).toBe("accepted");
+  });
+
+  test("healthkit samples and sync use the healthkit source prefix and settings", async () => {
+    expect(
+      healthSamples([{ day: "2026-12-08", steps: 5000, sleepHours: 7 }], "healthkit"),
+    ).toEqual([
+      {
+        id: "healthkit:steps:2026-12-08",
+        metricKey: "health.steps.daily",
+        timestamp: "2026-12-08",
+        value: 5000,
+        dimensions: { activity: "total" },
+        sourceRecordId: "healthkit:steps:2026-12-08",
+      },
+      {
+        id: "healthkit:sleep:2026-12-08",
+        metricKey: "health.sleep.duration",
+        timestamp: "2026-12-08",
+        value: 7,
+        dimensions: { stage: "total" },
+        sourceRecordId: "healthkit:sleep:2026-12-08",
+      },
+    ]);
+    const connector: HealthConnectConnector = {
+      status: async () => "available",
+      hasAccess: async () => true,
+      requestAccess: async () => true,
+      readDaily: async () => [{ day: "2026-12-08", steps: 5000, sleepHours: 7 }],
+    };
+    const fake = fakeClient({
+      sourceSettings: [{ ...githubSettings([]), source: "healthkit", realData: false }],
+    });
+    const result = await syncHealthKit(fake.client, connector, 30, { now });
+    expect(result.outcome).toBe("accepted");
+    expect(fake.calls).toEqual([
+      "settings:healthkit:true",
+      "connect:healthkit:0",
+      "ingest:2:true",
+      "record:healthkit:accepted:30일 · 걸음 1일 · 수면 1일",
+    ]);
   });
 
   test("health connect sync reports denied permission without touching samples", async () => {
