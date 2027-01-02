@@ -61,7 +61,11 @@ describe("canvas image layers", () => {
     const parsed = designOf(artifact(design));
     expect(parsed?.layers[1]).toMatchObject({ kind: "image", icon: "flame" });
     const rendered = drawDesign(parsed!, query);
-    expect(rendered.layers[1]).toMatchObject({ kind: "image", icon: "flame" });
+    expect(rendered.layers[1]).toMatchObject({
+      kind: "image",
+      icon: "flame",
+      path: CANVAS_ICONS.flame,
+    });
     expect(
       designOf(
         artifact({

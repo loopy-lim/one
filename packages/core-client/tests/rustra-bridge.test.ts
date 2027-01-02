@@ -20,6 +20,7 @@ import { probeCompiler } from "../src/compiler";
 import { syncGithub } from "../src/sources";
 import { getGithubLogin } from "../src/github";
 import { designOf, signatureDesign, themedDesign, WIDGET_THEMES } from "../src/design";
+import { CANVAS_ICONS } from "../src/designIcons";
 import { saveUsage, usageSamples } from "../src/usage";
 import { homeCard, publishHomeWidget, quickLog, refreshHomeWidget, widgetBoardId, type HomeWidget, type WidgetLayout } from "../src/homeWidget";
 
@@ -275,6 +276,13 @@ describe("Rustra Bun FFI -> Rust one-core real end-to-end lifecycle", () => {
     custom.artifact.view.props.canvas = JSON.stringify(design);
     expect(homeCard(custom)?.canvas?.background).toBe(design.background);
     expect(dailyGoal(custom, custom.hydratedQueries.q1!)).toBeUndefined();
+    custom.artifact.view.props.canvas = JSON.stringify({
+      background: "#0D1916",
+      layers: [{ kind: "image", x: 24, y: 24, w: 40, h: 40, color: "#6EE7B7", icon: "water" }],
+    });
+    expect(homeCard(custom)?.canvas?.layers).toContainEqual(
+      expect.objectContaining({ kind: "image", icon: "water", path: CANVAS_ICONS.water }),
+    );
   });
 
   test("executes full 4-stage self-evolving A2UI workflow against real SQLite Rust core", async () => {

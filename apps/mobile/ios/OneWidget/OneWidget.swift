@@ -1,5 +1,6 @@
 import AppIntents
 import SwiftUI
+import UIKit
 import WidgetKit
 
 struct Card: Decodable {
@@ -27,6 +28,74 @@ struct Card: Decodable {
   }
 }
 
+private enum IconPath {
+  static func tokenize(_ data: String) -> [String] {
+    var tokens: [String] = []
+    var current = ""
+    for ch in data {
+      if ch == " " || ch == "," {
+        if !current.isEmpty { tokens.append(current); current = "" }
+      } else if ch.isLetter {
+        if !current.isEmpty { tokens.append(current); current = "" }
+        tokens.append(String(ch))
+      } else {
+        current.append(ch)
+      }
+    }
+    if !current.isEmpty { tokens.append(current) }
+    return tokens
+  }
+
+  static func path(_ data: String, in rect: CGRect) -> Path? {
+    let tokens = tokenize(data)
+    guard !tokens.isEmpty else { return nil }
+    var path = Path()
+    let sx = rect.width / 24
+    let sy = rect.height / 24
+    var index = 0
+    var command: Character?
+    func number() -> CGFloat? {
+      guard index < tokens.count, let value = Double(tokens[index]) else { return nil }
+      index += 1
+      return CGFloat(value)
+    }
+    func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+      CGPoint(x: rect.minX + x * sx, y: rect.minY + y * sy)
+    }
+    while index < tokens.count {
+      if tokens[index].count == 1, let char = tokens[index].first, "MLCQZ".contains(char) {
+        command = char
+        index += 1
+      }
+      guard let active = command else { return nil }
+      if active == "Z" {
+        path.closeSubpath()
+        command = nil
+        continue
+      }
+      switch active {
+      case "M":
+        guard let x = number(), let y = number() else { return nil }
+        path.move(to: point(x, y))
+        command = "L"
+      case "L":
+        guard let x = number(), let y = number() else { return nil }
+        path.addLine(to: point(x, y))
+      case "Q":
+        guard let cx = number(), let cy = number(), let x = number(), let y = number() else { return nil }
+        path.addQuadCurve(to: point(x, y), control: point(cx, cy))
+      case "C":
+        guard let c1x = number(), let c1y = number(), let c2x = number(), let c2y = number(),
+              let x = number(), let y = number() else { return nil }
+        path.addCurve(to: point(x, y), control1: point(c1x, c1y), control2: point(c2x, c2y))
+      default:
+        return nil
+      }
+    }
+    return path
+  }
+}
+
 struct Design: Decodable, View {
   let background: String
   let layers: [Layer]
@@ -38,66 +107,34 @@ struct Design: Decodable, View {
     let bold: Bool?
     let points: [CGFloat]?
     let icon: String?
+    let path: String?
   }
 
-  static func iconGlyph(_ name: String) -> String {
-    switch name {
-    case "water": return "💧"
-    case "moon": return "🌙"
-    case "steps": return "👟"
-    case "reading": return "📖"
-    case "focus": return "🎯"
-    case "coffee": return "☕"
-    case "habit": return "✅"
-    case "github": return "🐙"
-    case "usage": return "💳"
-    case "health": return "❤️"
-    case "flame": return "🔥"
-    case "dumbbell": return "🏋️"
-    case "money": return "🪙"
-    case "star": return "⭐"
-    case "sun": return "☀️"
-    case "leaf": return "🌿"
-    case "bolt": return "⚡"
-    case "calendar": return "📅"
-    case "bell": return "🔔"
-    case "gift": return "🎁"
-    case "music": return "🎵"
-    case "laptop": return "💻"
-    case "note": return "📝"
-    case "check": return "✔️"
-    case "chart": return "📊"
-    case "heart": return "💗"
-    case "trophy": return "🏆"
-    case "sparkles": return "✨"
-    case "clock": return "🕒"
-    case "code": return "⌨️"
-    case "apple": return "🍎"
-    default: return "•"
-    }
-  }
-
-  private func ink(_ hex: String) -> Color {
+  static func ink(_ hex: String) -> Color {
     let rgb = Int(hex.dropFirst(), radix: 16) ?? 0
     return Color(red: Double(rgb >> 16) / 255, green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
   }
 
   var body: some View {
     Canvas { context, size in
+      context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Self.ink(background)))
       let scale = min(size.width / 360, size.height / 200)
       context.translateBy(x: (size.width - 360 * scale) / 2, y: (size.height - 200 * scale) / 2)
       context.scaleBy(x: scale, y: scale)
-      context.fill(Path(roundedRect: CGRect(x: 0, y: 0, width: 360, height: 200), cornerRadius: 16), with: .color(ink(background)))
       for l in layers {
         var ctx = context
         let rect = CGRect(x: l.x, y: l.y, width: l.w, height: l.h)
-        let color = ink(l.color)
+        let color = Self.ink(l.color)
         ctx.clip(to: Path(rect))
         switch l.kind {
         case "rect": ctx.fill(Path(roundedRect: rect, cornerRadius: l.radius ?? 0), with: .color(color))
         case "image":
-          let glyph = Design.iconGlyph(l.icon ?? "")
-          ctx.draw(Text(glyph).font(.system(size: min(l.w, l.h) * 0.92)), at: CGPoint(x: rect.midX, y: rect.midY), anchor: .center)
+          if let data = l.path, let icon = IconPath.path(data, in: rect) {
+            ctx.stroke(icon, with: .color(color), style: StrokeStyle(lineWidth: max(1.2, min(l.w, l.h) * 0.075), lineCap: .butt, lineJoin: .miter))
+          } else {
+            let side = min(l.w, l.h) * 0.36
+            ctx.fill(Path(ellipseIn: CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)), with: .color(color))
+          }
         case "ring":
           let radius = min(l.w, l.h) * 0.45
           for (value, alpha) in [(1.0, 0.2), (Double(l.fraction ?? 0), 1.0)] {
@@ -127,7 +164,7 @@ struct Design: Decodable, View {
           ctx.draw(label, at: CGPoint(x: centered ? rect.midX : rect.minX, y: rect.midY), anchor: centered ? .center : .leading)
         }
       }
-    }.aspectRatio(1.8, contentMode: .fit)
+    }
   }
 }
 
@@ -184,7 +221,7 @@ struct Provider: AppIntentTimelineProvider {
   }
 
   func timeline(for configuration: ChooseCard, in context: Context) async -> Timeline<Entry> {
-    Timeline(entries: [current(configuration)], policy: .after(Date().addingTimeInterval(7200)))
+    Timeline(entries: [current(configuration)], policy: .after(Date().addingTimeInterval(900)))
   }
 }
 
@@ -193,7 +230,7 @@ struct CardView: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 6) {
       if let card = entry.card {
-        if entry.stale { Text("갱신 실패 · 이전 값").font(.caption2.bold()).minimumScaleFactor(0.75) }
+        if entry.stale && card.canvas == nil { Text("갱신 실패 · 이전 값").font(.caption2.bold()).minimumScaleFactor(0.75) }
         if let metrics = card.metrics, !metrics.isEmpty {
           GeometryReader { bounds in
             let wide = bounds.size.width > bounds.size.height * 1.6
@@ -213,10 +250,21 @@ struct CardView: View {
           }
           if let period = card.period { Text(period).font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity) }
         } else if let design = card.canvas {
-          VStack(spacing: 6) {
-            design
-            if !design.layers.contains(where: { $0.text == card.title }) {
-              caption(card)
+          GeometryReader { bounds in
+            ZStack(alignment: .top) {
+              design.frame(width: bounds.size.width, height: bounds.size.height)
+              if entry.stale || !design.layers.contains(where: { $0.text == card.title }) {
+                Text(entry.stale ? "갱신 실패 · 이전 값" : card.title)
+                  .font(.caption2.weight(.medium))
+                  .lineLimit(1)
+                  .minimumScaleFactor(0.75)
+                  .padding(.horizontal, 8)
+                  .padding(.vertical, 4)
+                  .background(Color.black.opacity(0.55), in: Capsule())
+                  .foregroundStyle(.white)
+                  .padding(.top, 8)
+                  .accessibilityHidden(true)
+              }
             }
           }
           .accessibilityElement(children: .ignore)
@@ -261,7 +309,10 @@ struct CardView: View {
         Text("One").font(.headline)
         Text("One에서 위젯 선택").font(.caption)
       }
-    }.lineLimit(1).privacySensitive().widgetURL(entry.url).containerBackground(.background, for: .widget)
+    }.lineLimit(1).privacySensitive().widgetURL(entry.url).containerBackground(for: .widget) {
+      if let design = entry.card?.canvas { Design.ink(design.background) }
+      else { Color(uiColor: .systemBackground) }
+    }
   }
 
   private func caption(_ card: Card) -> some View {

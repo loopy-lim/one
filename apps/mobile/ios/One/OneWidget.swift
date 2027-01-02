@@ -52,7 +52,7 @@ enum WidgetSchedule {
       return
     }
     let request = BGAppRefreshTaskRequest(identifier: taskID)
-    request.earliestBeginDate = Date().addingTimeInterval(7200)
+    request.earliestBeginDate = Date().addingTimeInterval(900)
     try? BGTaskScheduler.shared.submit(request)
   }
 

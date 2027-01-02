@@ -1,7 +1,7 @@
 import type { HydratedArtifact, HydratedQueryResult } from "./contract";
 
 import { amount, changeLabel, unitLabel } from "./metricDisplay";
-import { isCanvasIcon } from "./designIcons";
+import { CANVAS_ICONS, isCanvasIcon } from "./designIcons";
 
 const kinds = ["text", "unit", "value", "delta", "date", "line", "bars", "rect", "ring", "image"] as const;
 export interface Layer {
@@ -15,6 +15,7 @@ export interface Layer {
   text?: string;
   bold?: boolean;
   icon?: string;
+  path?: string;
 }
 export interface Design {
   background: string;
@@ -117,7 +118,12 @@ export function drawDesign(design: Design, q: HydratedQueryResult) {
             Math.max(0, q.currentValue / (q.unit === "%" ? 100 : q.targetValue || 100)),
           ),
         };
-      if (kind === "rect" || kind === "image") return layer;
+      if (kind === "image")
+        return {
+          ...layer,
+          ...(layer.icon && isCanvasIcon(layer.icon) ? { path: CANVAS_ICONS[layer.icon] } : {}),
+        };
+      if (kind === "rect") return layer;
       const text = layer === percent && goal
         ? `${completed ? 100 : Math.min(99, Math.round(q.currentValue / goal * 100))}%`
         : kind === "text" ? (layer.text ?? "") : labels[kind];

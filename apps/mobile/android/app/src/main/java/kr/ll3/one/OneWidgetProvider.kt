@@ -12,6 +12,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.View
 import android.net.Uri
@@ -38,39 +39,85 @@ private const val PINNED = "kr.ll3.one.WIDGET_PINNED"
 private fun Context.cards() = getSharedPreferences("one.widget", Context.MODE_PRIVATE)
 private fun Context.provider() = ComponentName(this, OneWidgetProvider::class.java)
 
-private fun iconGlyph(name: String): String = when (name) {
-  "water" -> "💧"
-  "moon" -> "🌙"
-  "steps" -> "👟"
-  "reading" -> "📖"
-  "focus" -> "🎯"
-  "coffee" -> "☕"
-  "habit" -> "✅"
-  "github" -> "🐙"
-  "usage" -> "💳"
-  "health" -> "❤️"
-  "flame" -> "🔥"
-  "dumbbell" -> "🏋️"
-  "money" -> "🪙"
-  "star" -> "⭐"
-  "sun" -> "☀️"
-  "leaf" -> "🌿"
-  "bolt" -> "⚡"
-  "calendar" -> "📅"
-  "bell" -> "🔔"
-  "gift" -> "🎁"
-  "music" -> "🎵"
-  "laptop" -> "💻"
-  "note" -> "📝"
-  "check" -> "✔️"
-  "chart" -> "📊"
-  "heart" -> "💗"
-  "trophy" -> "🏆"
-  "sparkles" -> "✨"
-  "clock" -> "🕒"
-  "code" -> "⌨️"
-  "apple" -> "🍎"
-  else -> "•"
+internal sealed interface IconCommand {
+  data class Move(val x: Float, val y: Float) : IconCommand
+  data class Line(val x: Float, val y: Float) : IconCommand
+  data class Quad(val cx: Float, val cy: Float, val x: Float, val y: Float) : IconCommand
+  data class Cubic(val c1x: Float, val c1y: Float, val c2x: Float, val c2y: Float, val x: Float, val y: Float) : IconCommand
+  data object Close : IconCommand
+}
+
+internal fun parseSvgPath(data: String): List<IconCommand>? {
+  val tokens = Regex("[MLCQZ]|-?\\d*\\.?\\d+").findAll(data).map { it.value }.toList()
+  if (tokens.isEmpty()) return null
+  val commands = mutableListOf<IconCommand>()
+  var index = 0
+  var command = '\u0000'
+  fun number(): Float? = tokens.getOrNull(index)?.toFloatOrNull()?.also { index++ }
+  while (index < tokens.size) {
+    val token = tokens[index]
+    if (token.length == 1 && token[0] in "MLCQZ") {
+      command = token[0]
+      index++
+    }
+    if (command == 'Z') {
+      commands += IconCommand.Close
+      command = '\u0000'
+      continue
+    }
+    when (command) {
+      'M' -> {
+        val x = number() ?: return null
+        val y = number() ?: return null
+        commands += IconCommand.Move(x, y)
+        command = 'L'
+      }
+      'L' -> {
+        val x = number() ?: return null
+        val y = number() ?: return null
+        commands += IconCommand.Line(x, y)
+      }
+      'Q' -> {
+        val cx = number() ?: return null
+        val cy = number() ?: return null
+        val x = number() ?: return null
+        val y = number() ?: return null
+        commands += IconCommand.Quad(cx, cy, x, y)
+      }
+      'C' -> {
+        val c1x = number() ?: return null
+        val c1y = number() ?: return null
+        val c2x = number() ?: return null
+        val c2y = number() ?: return null
+        val x = number() ?: return null
+        val y = number() ?: return null
+        commands += IconCommand.Cubic(c1x, c1y, c2x, c2y, x, y)
+      }
+      else -> return null
+    }
+  }
+  return commands
+}
+
+private fun svgPath(data: String, left: Float, top: Float, width: Float, height: Float): Path? {
+  val commands = parseSvgPath(data) ?: return null
+  val path = Path()
+  val sx = width / 24f
+  val sy = height / 24f
+  fun px(value: Float) = left + value * sx
+  fun py(value: Float) = top + value * sy
+  for (command in commands) {
+    when (command) {
+      is IconCommand.Move -> path.moveTo(px(command.x), py(command.y))
+      is IconCommand.Line -> path.lineTo(px(command.x), py(command.y))
+      is IconCommand.Quad -> path.quadTo(px(command.cx), py(command.cy), px(command.x), py(command.y))
+      is IconCommand.Cubic -> path.cubicTo(
+        px(command.c1x), py(command.c1y), px(command.c2x), py(command.c2y), px(command.x), py(command.y),
+      )
+      IconCommand.Close -> path.close()
+    }
+  }
+  return path
 }
 
 class OneWidgetProvider : AppWidgetProvider() {
@@ -162,9 +209,9 @@ class OneWidgetProvider : AppWidgetProvider() {
       if (slots.values.all { it == null }) {
         work.cancelUniqueWork(WORK)
       } else {
-        val request = PeriodicWorkRequestBuilder<WidgetWorker>(2, TimeUnit.HOURS)
-          .setInitialDelay(2, TimeUnit.HOURS).build()
-        work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.KEEP, request)
+        val request = PeriodicWorkRequestBuilder<WidgetWorker>(15, TimeUnit.MINUTES)
+          .setInitialDelay(15, TimeUnit.MINUTES).build()
+        work.enqueueUniquePeriodicWork(WORK, ExistingPeriodicWorkPolicy.UPDATE, request)
       }
     }
 
@@ -176,8 +223,17 @@ class OneWidgetProvider : AppWidgetProvider() {
       val card = json?.takeIf { it.isNotEmpty() }?.let { JSONObject(it) }
       val design = card?.optJSONObject("canvas")
       val color = Color.parseColor(design?.getString("background") ?: "#14203A")
-      val backdrop = Bitmap.createBitmap(320, 320, Bitmap.Config.ARGB_8888)
-      Canvas(backdrop).drawRoundRect(0f, 0f, 320f, 320f, 32f, 32f, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
+      val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+      val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
+      val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+      val size = WidgetSize.content(
+        width.takeIf { it > 0 } ?: 180,
+        height.takeIf { it > 0 } ?: 110,
+        context.resources.displayMetrics.density,
+      )
+      val backdrop = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
+      val backdropRadius = minOf(size.width, size.height) * 0.13f
+      Canvas(backdrop).drawRoundRect(0f, 0f, size.width.toFloat(), size.height.toFloat(), backdropRadius, backdropRadius, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.color = color })
       views.setImageViewBitmap(R.id.widget_background, backdrop)
       val quick = card?.optString("quick").orEmpty()
       val title = card?.optString("title").orEmpty()
@@ -185,18 +241,17 @@ class OneWidgetProvider : AppWidgetProvider() {
       val named = layers != null && (0 until layers.length()).any { layers.getJSONObject(it).optString("text") == title }
       val needsName = !named && (design != null || card?.has("layout") == true)
       val stale = card != null && context.cards().getBoolean("stale.$widgetId", false)
-      val caption = stale || (needsName && quick.isEmpty())
+      val caption = stale || needsName
       views.setViewVisibility(R.id.widget_caption, if (caption) View.VISIBLE else View.GONE)
       if (caption) {
         views.setTextViewText(R.id.widget_caption, if (stale) "갱신 실패 · 이전 값" else title)
-        views.setTextColor(R.id.widget_caption, if (Color.luminance(color) > 0.4) Color.BLACK else Color.WHITE)
       }
       views.setViewVisibility(R.id.widget_log, if (quick.isEmpty()) View.GONE else View.VISIBLE)
       if (quick.isNotEmpty()) {
         val log = Intent(context, OneWidgetProvider::class.java).setAction(LOG)
           .setData(uri.buildUpon().appendQueryParameter("quick", quick).build())
           .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, slot)
-        views.setTextViewText(R.id.widget_log, if (needsName) "$quick · $title" else quick)
+        views.setTextViewText(R.id.widget_log, quick)
         views.setContentDescription(R.id.widget_log, "$title, $quick 실행")
         views.setOnClickPendingIntent(R.id.widget_log, PendingIntent.getBroadcast(context, slot, log, PendingIntent.FLAG_IMMUTABLE))
       }
@@ -205,11 +260,6 @@ class OneWidgetProvider : AppWidgetProvider() {
       if (card == null) {
         views.setImageViewBitmap(R.id.widget_chart, null)
       } else {
-        val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        val width = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH else AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH)
-        val height = options.getInt(if (landscape) AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT else AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
-        val size = WidgetSize.content(width.takeIf { it > 0 } ?: 160, height.takeIf { it > 0 } ?: 140,
-          context.resources.displayMetrics.density, quick.isNotEmpty(), caption)
         val format = NumberFormat.getNumberInstance().apply {
           maximumFractionDigits = 2
           if (card.getString("unit") == "USD") minimumFractionDigits = 2
@@ -285,30 +335,42 @@ class OneWidgetProvider : AppWidgetProvider() {
     private fun drawDesign(design: JSONObject, size: WidgetSize): Bitmap {
       val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
       val canvas = Canvas(bitmap)
-      val sx = size.width / 360f
-      val sy = size.height / 200f
-      val scale = minOf(sx, sy)
+      val corner = minOf(size.width, size.height) * 0.13f
+      canvas.clipPath(Path().apply {
+        addRoundRect(0f, 0f, size.width.toFloat(), size.height.toFloat(), corner, corner, Path.Direction.CW)
+      })
+      val scale = minOf(size.width / 360f, size.height / 200f)
+      val offsetX = (size.width - 360f * scale) / 2f
+      val offsetY = (size.height - 200f * scale) / 2f
       val paint = Paint(Paint.ANTI_ALIAS_FLAG)
       val layers = design.getJSONArray("layers")
       for (i in 0 until layers.length()) {
         val l = layers.getJSONObject(i)
-        val x = l.getDouble("x").toFloat() * sx
-        val y = l.getDouble("y").toFloat() * sy
-        val w = l.getDouble("w").toFloat() * sx
-        val h = l.getDouble("h").toFloat() * sy
+        val x = offsetX + l.getDouble("x").toFloat() * scale
+        val y = offsetY + l.getDouble("y").toFloat() * scale
+        val w = l.getDouble("w").toFloat() * scale
+        val h = l.getDouble("h").toFloat() * scale
         val radius = l.optDouble("radius", 0.0).toFloat() * scale
         paint.color = Color.parseColor(l.getString("color"))
         paint.style = Paint.Style.FILL
+        paint.strokeCap = Paint.Cap.BUTT
+        paint.strokeJoin = Paint.Join.MITER
+        paint.isFakeBoldText = false
         canvas.save()
         canvas.clipRect(x, y, x+w, y+h)
         when (l.getString("kind")) {
           "rect" -> canvas.drawRoundRect(x, y, x+w, y+h, radius, radius, paint)
           "image" -> {
-            val glyph = iconGlyph(l.optString("icon"))
-            paint.textSize = minOf(w, h) * 0.92f
-            paint.isFakeBoldText = false
-            val left = x + (w - paint.measureText(glyph)) / 2
-            canvas.drawText(glyph, left, y + h/2 - (paint.ascent()+paint.descent())/2, paint)
+            val icon = svgPath(l.optString("path"), x, y, w, h)
+            if (icon != null) {
+              paint.style = Paint.Style.STROKE
+              paint.strokeWidth = maxOf(1.2f * scale, minOf(w, h) * 0.075f)
+              paint.strokeCap = Paint.Cap.BUTT
+              paint.strokeJoin = Paint.Join.MITER
+              canvas.drawPath(icon, paint)
+            } else {
+              canvas.drawCircle(x + w / 2, y + h / 2, minOf(w, h) * 0.18f, paint)
+            }
           }
           "ring" -> {
             val r = minOf(w,h) * 0.45f
@@ -328,19 +390,18 @@ class OneWidgetProvider : AppWidgetProvider() {
             for (j in 0 until points.length()) {
               val v = points.getDouble(j).toFloat()
               if (l.getString("kind") == "bars") {
-                canvas.drawRoundRect(x+j*step, y+h*(1-v), x+(j+0.72f)*step, y+h, 3f, 3f, paint)
-              } else if (points.length() == 1) canvas.drawCircle(x+w/2,y+h/2,3f,paint)
+                canvas.drawRoundRect(x+j*step, y+h*(1-v), x+(j+0.72f)*step, y+h, 3f * scale, 3f * scale, paint)
+              } else if (points.length() == 1) canvas.drawCircle(x+w/2,y+h/2,3f * scale,paint)
               else if (j > 0) {
-                val dx = (w-4)/(points.length()-1)
-                canvas.drawLine(x+2+(j-1)*dx, y+2+(h-4)*(1-points.getDouble(j-1).toFloat()), x+2+j*dx, y+2+(h-4)*(1-v), paint)
+                val dx = (w-4*scale)/(points.length()-1)
+                canvas.drawLine(x+2*scale+(j-1)*dx, y+2*scale+(h-4*scale)*(1-points.getDouble(j-1).toFloat()), x+2*scale+j*dx, y+2*scale+(h-4*scale)*(1-v), paint)
               }
             }
           }
           else -> {
             val text = l.getString("text")
             paint.isFakeBoldText = l.optBoolean("bold")
-            val maxSize = if (l.getString("kind") == "value" && sx > sy) h * 0.96f else h * 0.81f
-            paint.textSize = minOf(maxSize, l.getDouble("size").toFloat() * maxOf(sx, sy))
+            paint.textSize = minOf(h / 1.25f, l.optDouble("size", 14.0).toFloat() * scale)
             paint.textSize *= minOf(1f, w / maxOf(1f,paint.measureText(text)))
             val left = if (l.getString("kind") == "delta") x + (w - paint.measureText(text)) / 2 else x
             canvas.drawText(text, left, y + h/2 - (paint.ascent()+paint.descent())/2, paint)
